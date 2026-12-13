@@ -267,7 +267,7 @@ export class HudController {
     pauseTitle.textContent = 'PAUSED';
     const pauseSub = document.createElement('div');
     pauseSub.className = 'hud-sub-prompt';
-    pauseSub.textContent = 'PRESS P TO RESUME';
+    pauseSub.textContent = 'PRESS P OR ESC TO RESUME';
     this.pauseModalEl.appendChild(pauseTitle);
     this.pauseModalEl.appendChild(pauseSub);
     root.appendChild(this.pauseModalEl);

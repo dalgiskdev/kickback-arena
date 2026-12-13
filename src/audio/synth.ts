@@ -1,4 +1,5 @@
 import { CFG } from '../config';
+import { loadBool, safeSetItem } from '../core/storage';
 
 const NOISE_MIN = -1;
 const NOISE_SPAN = 2;
@@ -7,8 +8,12 @@ const GAIN_RAMP_TC = 0.012;
 type AudioContextCtor = typeof AudioContext;
 
 function getAudioContextConstructor(): AudioContextCtor | null {
-  const win = window as Window & { webkitAudioContext?: AudioContextCtor };
-  return window.AudioContext ?? win.webkitAudioContext ?? null;
+  try {
+    const win = window as Window & { webkitAudioContext?: AudioContextCtor };
+    return window.AudioContext ?? win.webkitAudioContext ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export class SynthAudio {
@@ -16,39 +21,122 @@ export class SynthAudio {
   private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private skidGain: GainNode | null = null;
-  private muted = false;
+
+  private userMuted: boolean;
+  private adMuted = false;
+  private hasUserGesture = false;
   private minigunToggle = false;
 
+  public constructor() {
+    this.userMuted = loadBool(CFG.storage.mutedKey, false);
+  }
+
   public unlock(): void {
+    this.hasUserGesture = true;
+    if (this.adMuted) {
+      return;
+    }
     if (!this.ctx) {
       this.initGraph();
     }
     if (this.ctx && this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      try {
+        void this.ctx.resume().catch(() => {
+          // Ignore resume rejections
+        });
+      } catch {
+        // Ignore synchronous errors
+      }
     }
   }
 
-  public setMuted(muted: boolean): void {
-    this.muted = muted;
-    if (this.ctx && this.masterGain) {
-      const target = muted ? 0 : CFG.audio.masterGain;
-      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, GAIN_RAMP_TC);
+  public setAdMuted(on: boolean): void {
+    this.adMuted = on;
+    if (!this.ctx) {
+      return;
     }
-    if (muted && this.ctx && this.skidGain) {
-      this.skidGain.gain.setTargetAtTime(0, this.ctx.currentTime, GAIN_RAMP_TC);
+
+    const now = this.ctx.currentTime;
+    if (on) {
+      if (this.masterGain) {
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(0, now);
+      }
+      if (this.skidGain) {
+        this.skidGain.gain.cancelScheduledValues(now);
+        this.skidGain.gain.setValueAtTime(0, now);
+      }
+      try {
+        void this.ctx.suspend().catch(() => {
+          // Ignore suspend rejections
+        });
+      } catch {
+        // Ignore synchronous errors
+      }
+    } else {
+      if (this.hasUserGesture && this.ctx.state === 'suspended') {
+        try {
+          void this.ctx.resume().catch(() => {
+            // Ignore resume rejections
+          });
+        } catch {
+          // Ignore synchronous errors
+        }
+      }
+      if (this.masterGain) {
+        const target = this.userMuted ? 0 : CFG.audio.masterGain;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(target, now);
+      }
+      if (this.userMuted && this.skidGain) {
+        this.skidGain.gain.cancelScheduledValues(now);
+        this.skidGain.gain.setValueAtTime(0, now);
+      }
+    }
+  }
+
+  public isAdMuted(): boolean {
+    return this.adMuted;
+  }
+
+  public setMuted(muted: boolean): void {
+    this.userMuted = muted;
+    safeSetItem(CFG.storage.mutedKey, muted ? '1' : '0');
+
+    if (!this.ctx) {
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    if (muted && this.skidGain) {
+      this.skidGain.gain.cancelScheduledValues(now);
+      this.skidGain.gain.setValueAtTime(0, now);
+    }
+
+    if (this.adMuted) {
+      return;
+    }
+
+    if (this.masterGain) {
+      const target = this.userMuted ? 0 : CFG.audio.masterGain;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setTargetAtTime(target, now, GAIN_RAMP_TC);
     }
   }
 
   public isMuted(): boolean {
-    return this.muted;
+    return this.userMuted;
   }
 
   public toggleMuted(): boolean {
-    this.setMuted(!this.muted);
-    return this.muted;
+    this.setMuted(!this.userMuted);
+    return this.userMuted;
   }
 
   public shotgun(): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain || !this.noiseBuffer) {
       return;
@@ -94,6 +182,9 @@ export class SynthAudio {
   }
 
   public minigun(): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain || !this.noiseBuffer) {
       return;
@@ -140,6 +231,9 @@ export class SynthAudio {
   }
 
   public railgunCharge(): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain) {
       return;
@@ -165,6 +259,9 @@ export class SynthAudio {
   }
 
   public railgun(): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain || !this.noiseBuffer) {
       return;
@@ -219,6 +316,9 @@ export class SynthAudio {
   }
 
   public pickup(): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain) {
       return;
@@ -238,6 +338,9 @@ export class SynthAudio {
   }
 
   public hit(dmg: number): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain || !this.noiseBuffer) {
       return;
@@ -281,6 +384,9 @@ export class SynthAudio {
   }
 
   public explosion(): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain || !this.noiseBuffer) {
       return;
@@ -325,6 +431,9 @@ export class SynthAudio {
   }
 
   public waveStart(): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain) {
       return;
@@ -344,6 +453,9 @@ export class SynthAudio {
   }
 
   public gameOver(): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain) {
       return;
@@ -365,6 +477,9 @@ export class SynthAudio {
   }
 
   public bounce(intensity: number): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain || !this.noiseBuffer) {
       return;
@@ -416,12 +531,10 @@ export class SynthAudio {
   }
 
   public setSkid(intensity: number): void {
-    if (!this.ctx || !this.skidGain) {
+    if (this.adMuted || this.userMuted || !this.ctx || !this.skidGain) {
       return;
     }
-    const target = this.muted
-      ? 0
-      : Math.min(CFG.audio.skid.maxGain, Math.max(0, intensity));
+    const target = Math.min(CFG.audio.skid.maxGain, Math.max(0, intensity));
     this.skidGain.gain.setTargetAtTime(
       target,
       this.ctx.currentTime,
@@ -430,6 +543,9 @@ export class SynthAudio {
   }
 
   public uiClick(): void {
+    if (this.adMuted) {
+      return;
+    }
     const ctx = this.ensureActive();
     if (!ctx || !this.masterGain) {
       return;
@@ -481,14 +597,23 @@ export class SynthAudio {
   }
 
   private ensureActive(): AudioContext | null {
+    if (this.adMuted || this.userMuted) {
+      return null;
+    }
     if (!this.ctx) {
       this.initGraph();
     }
-    if (!this.ctx || this.muted) {
+    if (!this.ctx) {
       return null;
     }
     if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+      try {
+        void this.ctx.resume().catch(() => {
+          // Ignore resume rejections
+        });
+      } catch {
+        // Ignore synchronous errors
+      }
     }
     return this.ctx;
   }
@@ -499,46 +624,59 @@ export class SynthAudio {
       return;
     }
 
-    const ctx = new Ctor();
-    this.ctx = ctx;
+    try {
+      const ctx = new Ctor();
+      this.ctx = ctx;
 
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(CFG.audio.compressorThreshold, ctx.currentTime);
-    compressor.knee.setValueAtTime(CFG.audio.compressorKnee, ctx.currentTime);
-    compressor.ratio.setValueAtTime(CFG.audio.compressorRatio, ctx.currentTime);
-    compressor.attack.setValueAtTime(CFG.audio.compressorAttack, ctx.currentTime);
-    compressor.release.setValueAtTime(CFG.audio.compressorRelease, ctx.currentTime);
-    compressor.connect(ctx.destination);
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.setValueAtTime(
+        CFG.audio.compressorThreshold,
+        ctx.currentTime
+      );
+      compressor.knee.setValueAtTime(CFG.audio.compressorKnee, ctx.currentTime);
+      compressor.ratio.setValueAtTime(CFG.audio.compressorRatio, ctx.currentTime);
+      compressor.attack.setValueAtTime(CFG.audio.compressorAttack, ctx.currentTime);
+      compressor.release.setValueAtTime(CFG.audio.compressorRelease, ctx.currentTime);
+      compressor.connect(ctx.destination);
 
-    const master = ctx.createGain();
-    master.gain.setValueAtTime(this.muted ? 0 : CFG.audio.masterGain, ctx.currentTime);
-    master.connect(compressor);
-    this.masterGain = master;
+      const master = ctx.createGain();
+      const effectiveGain =
+        this.userMuted || this.adMuted ? 0 : CFG.audio.masterGain;
+      master.gain.setValueAtTime(effectiveGain, ctx.currentTime);
+      master.connect(compressor);
+      this.masterGain = master;
 
-    const sampleCount = Math.floor(ctx.sampleRate * CFG.audio.noiseBufferSeconds);
-    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-    const channel = buffer.getChannelData(0);
-    for (let i = 0; i < sampleCount; i++) {
-      channel[i] = NOISE_MIN + Math.random() * NOISE_SPAN;
+      const sampleCount = Math.floor(ctx.sampleRate * CFG.audio.noiseBufferSeconds);
+      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const channel = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        channel[i] = NOISE_MIN + Math.random() * NOISE_SPAN;
+      }
+      this.noiseBuffer = buffer;
+
+      const skidSrc = ctx.createBufferSource();
+      skidSrc.buffer = buffer;
+      skidSrc.loop = true;
+
+      const skidFilter = ctx.createBiquadFilter();
+      skidFilter.type = 'bandpass';
+      skidFilter.frequency.setValueAtTime(
+        CFG.audio.skid.bandpassFreq,
+        ctx.currentTime
+      );
+      skidFilter.Q.setValueAtTime(CFG.audio.skid.bandpassQ, ctx.currentTime);
+
+      const skidGain = ctx.createGain();
+      skidGain.gain.setValueAtTime(0, ctx.currentTime);
+
+      skidSrc.connect(skidFilter);
+      skidFilter.connect(skidGain);
+      skidGain.connect(master);
+      skidSrc.start();
+      this.skidGain = skidGain;
+    } catch (err) {
+      console.warn('[Audio] Failed to initialize AudioContext', err);
+      this.ctx = null;
     }
-    this.noiseBuffer = buffer;
-
-    const skidSrc = ctx.createBufferSource();
-    skidSrc.buffer = buffer;
-    skidSrc.loop = true;
-
-    const skidFilter = ctx.createBiquadFilter();
-    skidFilter.type = 'bandpass';
-    skidFilter.frequency.setValueAtTime(CFG.audio.skid.bandpassFreq, ctx.currentTime);
-    skidFilter.Q.setValueAtTime(CFG.audio.skid.bandpassQ, ctx.currentTime);
-
-    const skidGain = ctx.createGain();
-    skidGain.gain.setValueAtTime(0, ctx.currentTime);
-
-    skidSrc.connect(skidFilter);
-    skidFilter.connect(skidGain);
-    skidGain.connect(master);
-    skidSrc.start();
-    this.skidGain = skidGain;
   }
 }

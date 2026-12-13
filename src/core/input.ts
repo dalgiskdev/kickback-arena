@@ -21,6 +21,7 @@ export interface InputProvider {
   updateAim(camera: THREE.Camera): void;
   getState(): Readonly<InputState>;
   consumeActions(): Readonly<InputActions>;
+  clearHeldState(): void;
   onUserGesture(callback: () => void): void;
   dispose(): void;
 }
@@ -115,6 +116,16 @@ export class DesktopInputProvider implements InputProvider {
     return this.actionsScratch;
   }
 
+  public clearHeldState(): void {
+    this.lmbDown = false;
+    this.spaceDown = false;
+    this.state.fireHeld = false;
+    this.pendingRestart = false;
+    this.pendingPause = false;
+    this.pendingMute = false;
+    this.pendingConfirm = false;
+  }
+
   public dispose(): void {
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerdown', this.onPointerDown);
@@ -192,6 +203,14 @@ export class DesktopInputProvider implements InputProvider {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     this.fireGestureCallbacks();
+    if (
+      e.code === 'ArrowUp' ||
+      e.code === 'ArrowDown' ||
+      e.code === 'ArrowLeft' ||
+      e.code === 'ArrowRight'
+    ) {
+      e.preventDefault();
+    }
     if (e.code === 'Space') {
       e.preventDefault();
       if (!e.repeat) {
@@ -206,7 +225,8 @@ export class DesktopInputProvider implements InputProvider {
     }
     if (e.code === 'KeyR') {
       this.pendingRestart = true;
-    } else if (e.code === 'KeyP') {
+    } else if (e.code === 'KeyP' || e.code === 'Escape') {
+      e.preventDefault();
       this.pendingPause = true;
     } else if (e.code === 'KeyM') {
       this.pendingMute = true;
@@ -294,6 +314,11 @@ export class TouchInputProvider implements InputProvider {
     this.actionsScratch.confirmPressed = this.pendingConfirm;
     this.pendingConfirm = false;
     return this.actionsScratch;
+  }
+
+  public clearHeldState(): void {
+    this.state.fireHeld = false;
+    this.pendingConfirm = false;
   }
 
   public dispose(): void {
@@ -429,6 +454,12 @@ export class HybridInputProvider implements InputProvider {
     this.mergedActions.toggleMute = da.toggleMute || ta.toggleMute;
     this.mergedActions.confirmPressed = da.confirmPressed || ta.confirmPressed;
     return this.mergedActions;
+  }
+
+  public clearHeldState(): void {
+    this.desktop.clearHeldState();
+    this.touch.clearHeldState();
+    this.mergedState.fireHeld = false;
   }
 
   public dispose(): void {

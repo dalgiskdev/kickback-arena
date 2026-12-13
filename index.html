@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
     <title>Kickback Arena</title>
-    <!-- Verify Poki SDK URL against the latest Poki developer documentation -->
+    <!-- Poki SDK v2: must stay synchronous and before the module entry. Verify URL against the latest Poki docs. -->
     <script src="https://game-cdn.poki.io/scripts/v2/poki-sdk.js"></script>
     <style>
       *,
@@ -521,6 +521,6 @@
   <body>
     <div id="canvas-container"></div>
     <div id="hud-root"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

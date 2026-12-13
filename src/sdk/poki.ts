@@ -1,148 +1,141 @@
-import { CFG } from '../config';
-
-export interface PokiSDKGlobal {
-  init: () => Promise<void>;
-  gameLoadingFinished: () => void;
-  gameplayStart: () => void;
-  gameplayStop: () => void;
-  commercialBreak: (onStart?: () => void) => Promise<void>;
+export interface PokiSDKApi {
+  init(): Promise<void>;
+  gameLoadingFinished(): void;
+  gameplayStart(): void;
+  gameplayStop(): void;
+  commercialBreak(onAdStart?: () => void): Promise<void>;
+  setDebug?(debug: boolean): void;
 }
 
 declare global {
   interface Window {
-    PokiSDK?: PokiSDKGlobal;
+    PokiSDK?: PokiSDKApi;
   }
 }
 
-function withTimeout(promise: Promise<unknown>, timeoutMs: number): Promise<void> {
-  return new Promise<void>((resolve) => {
-    let settled = false;
-    const timer = window.setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve();
-      }
-    }, timeoutMs);
+function getSdk(): PokiSDKApi | undefined {
+  try {
+    return window.PokiSDK;
+  } catch {
+    return undefined;
+  }
+}
 
-    promise
-      .then(() => {
-        if (!settled) {
-          settled = true;
-          window.clearTimeout(timer);
-          resolve();
-        }
-      })
-      .catch(() => {
-        if (!settled) {
-          settled = true;
-          window.clearTimeout(timer);
-          resolve();
-        }
-      });
+type SyncSdkMethod = 'gameLoadingFinished' | 'gameplayStart' | 'gameplayStop';
+
+function invokeSdkSync(
+  method: SyncSdkMethod,
+  fn: (sdk: PokiSDKApi) => void
+): void {
+  const sdk = getSdk();
+  if (sdk === undefined) {
+    console.info(`[Poki mock] ${method}`);
+    return;
+  }
+  try {
+    fn(sdk);
+  } catch (err) {
+    console.warn(`[Poki] ${method}() threw`, err);
+  }
+}
+
+let initPromise: Promise<void> | null = null;
+let gameLoadingFinishedSent = false;
+let gameplayActive = false;
+
+async function runInit(): Promise<void> {
+  const sdk = getSdk();
+  if (sdk === undefined) {
+    console.info('[Poki mock] SDK not found, using local mock');
+    return;
+  }
+  try {
+    await sdk.init();
+  } catch (err) {
+    console.warn(
+      '[Poki] init() rejected (ad blocker detected?) - continuing with the real SDK object',
+      err
+    );
+  }
+}
+
+export function init(): Promise<void> {
+  if (initPromise === null) {
+    initPromise = runInit();
+  }
+  return initPromise;
+}
+
+export function gameLoadingFinished(): void {
+  if (gameLoadingFinishedSent) {
+    return;
+  }
+  gameLoadingFinishedSent = true;
+  invokeSdkSync('gameLoadingFinished', (sdk) => {
+    sdk.gameLoadingFinished();
   });
 }
 
-export class PokiWrapper {
-  private useMock = false;
-  private initialized = false;
-  private gameplayActive = false;
+export function gameplayStart(): void {
+  if (gameplayActive) {
+    return;
+  }
+  gameplayActive = true;
+  invokeSdkSync('gameplayStart', (sdk) => {
+    sdk.gameplayStart();
+  });
+}
 
-  public async init(): Promise<void> {
-    if (this.initialized) {
-      return;
-    }
+export function gameplayStop(): void {
+  if (!gameplayActive) {
+    return;
+  }
+  gameplayActive = false;
+  invokeSdkSync('gameplayStop', (sdk) => {
+    sdk.gameplayStop();
+  });
+}
 
-    const sdk = window.PokiSDK;
-    if (!sdk || typeof sdk.init !== 'function') {
-      this.useMock = true;
-      this.initialized = true;
-      console.info(
-        '[PokiSDK Mock] SDK unavailable or blocked — running with safe mock fallback (init resolved)'
-      );
-      return;
-    }
+export function isGameplayActive(): boolean {
+  return gameplayActive;
+}
 
-    try {
-      await withTimeout(sdk.init(), CFG.sdk.initTimeoutMs);
-      this.useMock = false;
-      this.initialized = true;
-      console.info('[PokiSDK] init() resolved');
-    } catch {
-      this.useMock = true;
-      this.initialized = true;
-      console.info(
-        '[PokiSDK Mock] init() rejected (adblock detected) — continuing cleanly'
-      );
-    }
+export async function commercialBreak(onAdStart?: () => void): Promise<void> {
+  if (gameplayActive) {
+    gameplayStop();
   }
 
-  public loadingFinished(): void {
-    const sdk = window.PokiSDK;
-    if (this.useMock || !sdk || typeof sdk.gameLoadingFinished !== 'function') {
-      console.info('[PokiSDK Mock] gameLoadingFinished()');
-      return;
-    }
+  const sdk = getSdk();
+  if (sdk === undefined) {
+    console.info('[Poki mock] commercialBreak');
     try {
-      sdk.gameLoadingFinished();
-      console.info('[PokiSDK] gameLoadingFinished()');
-    } catch {
-      console.info('[PokiSDK Mock] gameLoadingFinished() fallback');
+      onAdStart?.();
+    } catch (e) {
+      console.warn(e);
     }
+    return;
   }
 
-  public gameplayStart(): void {
-    if (this.gameplayActive) {
-      return;
-    }
-    this.gameplayActive = true;
-
-    const sdk = window.PokiSDK;
-    if (this.useMock || !sdk || typeof sdk.gameplayStart !== 'function') {
-      console.info('[PokiSDK Mock] gameplayStart()');
-      return;
-    }
-    try {
-      sdk.gameplayStart();
-      console.info('[PokiSDK] gameplayStart()');
-    } catch {
-      console.info('[PokiSDK Mock] gameplayStart() fallback');
-    }
-  }
-
-  public gameplayStop(): void {
-    if (!this.gameplayActive) {
-      return;
-    }
-    this.gameplayActive = false;
-
-    const sdk = window.PokiSDK;
-    if (this.useMock || !sdk || typeof sdk.gameplayStop !== 'function') {
-      console.info('[PokiSDK Mock] gameplayStop()');
-      return;
-    }
-    try {
-      sdk.gameplayStop();
-      console.info('[PokiSDK] gameplayStop()');
-    } catch {
-      console.info('[PokiSDK Mock] gameplayStop() fallback');
-    }
-  }
-
-  public async commercialBreak(): Promise<void> {
-    const sdk = window.PokiSDK;
-    if (this.useMock || !sdk || typeof sdk.commercialBreak !== 'function') {
-      console.info('[PokiSDK Mock] commercialBreak() resolved immediately');
-      return;
-    }
-
-    try {
-      console.info('[PokiSDK] commercialBreak() starting');
-      await withTimeout(sdk.commercialBreak(), CFG.sdk.commercialTimeoutMs);
-      console.info('[PokiSDK] commercialBreak() finished');
-    } catch {
-      console.info('[PokiSDK Mock] commercialBreak() error fallback — continuing');
-    }
+  try {
+    await sdk.commercialBreak(() => {
+      try {
+        onAdStart?.();
+      } catch (e) {
+        console.warn(e);
+      }
+    });
+  } catch (err) {
+    console.warn('[Poki] commercialBreak() failed or rejected', err);
+  } finally {
+    // Always resolve cleanly without throwing or calling gameplayStart()
   }
 }
 
-export const poki = new PokiWrapper();
+export const poki = {
+  init,
+  gameLoadingFinished,
+  gameplayStart,
+  gameplayStop,
+  commercialBreak,
+  isGameplayActive,
+};

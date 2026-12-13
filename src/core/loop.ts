@@ -61,6 +61,7 @@ export class FixedLoop {
 
   public resetAccumulator(): void {
     this.accumulator = 0;
+    this.lastTimestampMs = -1;
     this.hitStopRemaining = 0;
     this.slowMoRemaining = 0;
     this.slowMoScale = 1;

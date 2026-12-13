@@ -2,6 +2,7 @@ import { CFG } from './config';
 import { SynthAudio } from './audio/synth';
 import { HybridInputProvider, InputProvider } from './core/input';
 import { FixedLoop } from './core/loop';
+import { loadNumber, safeSetItem } from './core/storage';
 import { EnemyManager } from './game/enemies';
 import { MineManager } from './game/mines';
 import { EffectsManager } from './game/particles';
@@ -17,44 +18,17 @@ import { poki } from './sdk/poki';
 import { GameLifecycleState, HudController, HudRenderState } from './ui/hud';
 
 function loadBestScore(): number {
-  try {
-    const raw = window.localStorage.getItem(CFG.storage.bestScoreKey);
-    if (!raw) {
-      return 0;
-    }
-    const parsed = Number.parseInt(raw, 10);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  } catch {
-    return 0;
-  }
+  const loaded = loadNumber(CFG.storage.bestScoreKey, 0);
+  return loaded > 0 ? Math.floor(loaded) : 0;
 }
 
 function saveBestScore(score: number): void {
-  try {
-    window.localStorage.setItem(CFG.storage.bestScoreKey, String(score));
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
-}
-
-function loadMutedPreference(): boolean {
-  try {
-    const raw = window.localStorage.getItem(CFG.storage.mutedKey);
-    return raw === '1' || raw === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function saveMutedPreference(muted: boolean): void {
-  try {
-    window.localStorage.setItem(CFG.storage.mutedKey, muted ? '1' : '0');
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
+  safeSetItem(CFG.storage.bestScoreKey, String(Math.floor(score)));
 }
 
 function bootstrap(): void {
+  void poki.init();
+
   const canvasContainer = document.getElementById('canvas-container');
   const hudRoot = document.getElementById('hud-root');
   if (!canvasContainer || !hudRoot) {
@@ -70,18 +44,17 @@ function bootstrap(): void {
   });
 
   const audio = new SynthAudio();
-  let savedMuted = loadMutedPreference();
-  audio.setMuted(savedMuted);
-
   let bestScore = loadBestScore();
   let gameState: GameLifecycleState = 'BOOT';
-  let pokiInitReady = false;
   let firstFrameRendered = false;
   let dyingTimer = 0;
   let gameOverGraceTimer = 0;
   let fireReleasedInGameOver = false;
   let menuClock = 0;
-  let commercialBreakInFlight = false;
+
+  let manualPaused = false;
+  let autoPaused = false;
+  let isRestarting = false;
 
   const effects = new EffectsManager(arena.scene, arena.materials);
   const bulletPool = new BulletPool(arena.scene, arena.materials);
@@ -145,29 +118,34 @@ function bootstrap(): void {
   const waves = new WaveDirector(arena.scene, physics.walls, audio);
   const input: InputProvider = new HybridInputProvider(arena.renderer.domElement);
 
+  const syncLoopPause = (): void => {
+    loop.setPaused(manualPaused || autoPaused || isRestarting);
+  };
+
   const toggleUserMute = (): void => {
-    if (commercialBreakInFlight) {
+    if (isRestarting || audio.isAdMuted()) {
       return;
     }
-    savedMuted = !savedMuted;
-    audio.setMuted(savedMuted);
-    saveMutedPreference(savedMuted);
-    if (!savedMuted) {
+    const nowMuted = audio.toggleMuted();
+    if (!nowMuted) {
       audio.uiClick();
     }
   };
 
   const togglePause = (): void => {
-    if (gameState !== 'PLAYING' || commercialBreakInFlight) {
+    if (gameState !== 'PLAYING' || isRestarting || audio.isAdMuted()) {
       return;
     }
-    const nextPaused = !loop.isPaused();
-    loop.setPaused(nextPaused);
-    if (nextPaused) {
+    if (manualPaused || autoPaused) {
+      manualPaused = false;
+      autoPaused = false;
+      syncLoopPause();
+      poki.gameplayStart();
+    } else {
+      manualPaused = true;
+      syncLoopPause();
       audio.setSkid(0);
       poki.gameplayStop();
-    } else {
-      poki.gameplayStart();
     }
     audio.uiClick();
   };
@@ -191,45 +169,55 @@ function bootstrap(): void {
 
   const startFreshRun = (): void => {
     audio.unlock();
-    if (loop.isPaused()) {
-      loop.setPaused(false);
-    }
+    manualPaused = false;
+    autoPaused = false;
+    syncLoopPause();
     resetArenaEntities();
     gameState = 'PLAYING';
     waves.startFromWaveOne();
     poki.gameplayStart();
   };
 
-  const restartFromDeathWithAdBreak = async (): Promise<void> => {
-    if (commercialBreakInFlight) {
+  const restartAfterDeath = async (): Promise<void> => {
+    if (isRestarting) {
       return;
     }
-    commercialBreakInFlight = true;
-    audio.unlock();
-    loop.setPaused(true);
+    isRestarting = true;
+    manualPaused = false;
+    autoPaused = false;
+    syncLoopPause();
     audio.setSkid(0);
-    audio.setMuted(true);
+    poki.gameplayStop();
+    audio.setAdMuted(true);
 
-    await poki.commercialBreak();
-
-    audio.setMuted(savedMuted);
-    loop.setPaused(false);
-    resetArenaEntities();
-    gameState = 'PLAYING';
-    waves.startFromWaveOne();
-    poki.gameplayStart();
-    commercialBreakInFlight = false;
+    try {
+      await poki.commercialBreak(() => {
+        audio.setAdMuted(true);
+      });
+    } finally {
+      audio.setAdMuted(false);
+      input.clearHeldState();
+      loop.resetAccumulator();
+      resetArenaEntities();
+      manualPaused = false;
+      autoPaused = document.hidden;
+      isRestarting = false;
+      syncLoopPause();
+      gameState = 'PLAYING';
+      waves.startFromWaveOne();
+      if (!autoPaused) {
+        poki.gameplayStart();
+      }
+    }
   };
 
   const handleRestartTrigger = (): void => {
-    if (commercialBreakInFlight) {
+    if (isRestarting) {
       return;
     }
     if (gameState === 'GAME_OVER' || gameState === 'DYING') {
-      if (gameState === 'DYING') {
-        poki.gameplayStop();
-      }
-      void restartFromDeathWithAdBreak();
+      poki.gameplayStop();
+      void restartAfterDeath();
     } else if (gameState === 'PLAYING') {
       audio.uiClick();
       startFreshRun();
@@ -241,7 +229,7 @@ function bootstrap(): void {
 
   const hud = new HudController(hudRoot, {
     onStartClicked: () => {
-      if (gameState === 'MENU' && !commercialBreakInFlight) {
+      if (gameState === 'MENU' && !isRestarting) {
         audio.uiClick();
         startFreshRun();
       }
@@ -267,10 +255,46 @@ function bootstrap(): void {
     audio.unlock();
   });
 
+  const handleAutoPauseEnter = (): void => {
+    if (isRestarting || audio.isAdMuted()) {
+      return;
+    }
+    audio.setSkid(0);
+    if (gameState === 'PLAYING' && !autoPaused) {
+      autoPaused = true;
+      syncLoopPause();
+      poki.gameplayStop();
+    }
+  };
+
+  const handleAutoPauseExit = (): void => {
+    if (isRestarting || audio.isAdMuted() || document.hidden) {
+      return;
+    }
+    if (autoPaused) {
+      autoPaused = false;
+      syncLoopPause();
+      loop.resetAccumulator();
+      if (gameState === 'PLAYING' && !manualPaused) {
+        poki.gameplayStart();
+      }
+    }
+  };
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      audio.setSkid(0);
+      handleAutoPauseEnter();
+    } else {
+      handleAutoPauseExit();
     }
+  });
+
+  window.addEventListener('blur', () => {
+    handleAutoPauseEnter();
+  });
+
+  window.addEventListener('focus', () => {
+    handleAutoPauseExit();
   });
 
   scoring.onChanged.on((snap) => {
@@ -422,21 +446,14 @@ function bootstrap(): void {
     chain: 0,
     multiplier: 1,
     comboRatio: 0,
-    muted: savedMuted,
+    muted: audio.isMuted(),
     paused: false,
     restartReady: true,
   };
 
-  const tryFinishBoot = (): void => {
-    if (gameState === 'BOOT' && pokiInitReady && firstFrameRendered) {
-      poki.loadingFinished();
-      gameState = 'MENU';
-    }
-  };
-
   const loop = new FixedLoop(arena.renderer, {
     fixedUpdate: (dt: number) => {
-      if (gameState !== 'PLAYING' && gameState !== 'DYING') {
+      if (isRestarting || (gameState !== 'PLAYING' && gameState !== 'DYING')) {
         return;
       }
 
@@ -467,11 +484,11 @@ function bootstrap(): void {
       const actions = input.consumeActions();
       const inputState = input.getState();
 
-      if (actions.toggleMute) {
-        toggleUserMute();
-      }
+      if (!isRestarting) {
+        if (actions.toggleMute) {
+          toggleUserMute();
+        }
 
-      if (!commercialBreakInFlight) {
         if (gameState === 'MENU') {
           if (actions.confirmPressed || actions.restart) {
             audio.uiClick();
@@ -501,13 +518,13 @@ function bootstrap(): void {
           }
 
           if (actions.restart) {
-            void restartFromDeathWithAdBreak();
+            void restartAfterDeath();
           } else if (
             actions.confirmPressed &&
             gameOverGraceTimer <= 0 &&
             fireReleasedInGameOver
           ) {
-            void restartFromDeathWithAdBreak();
+            void restartAfterDeath();
           }
         }
       }
@@ -524,7 +541,7 @@ function bootstrap(): void {
         arenaCamera.update(frameDt, 0, 0, 0, 0, lookX, lookZ);
         audio.setSkid(0);
       } else {
-        if (gameState === 'PLAYING' && player.alive) {
+        if (gameState === 'PLAYING' && player.alive && !loop.isPaused()) {
           const interpPreX =
             player.body.prevX + (player.body.x - player.body.prevX) * alpha;
           const interpPreZ =
@@ -560,7 +577,12 @@ function bootstrap(): void {
           aimOffsetZ
         );
 
-        if (loop.isPaused() || gameState !== 'PLAYING' || commercialBreakInFlight) {
+        if (
+          loop.isPaused() ||
+          gameState !== 'PLAYING' ||
+          isRestarting ||
+          audio.isAdMuted()
+        ) {
           audio.setSkid(0);
         } else {
           const slipSpeed = player.getSpeed();
@@ -589,7 +611,7 @@ function bootstrap(): void {
       hudStateScratch.multiplier = scoring.getMultiplier();
       hudStateScratch.comboRatio = scoring.getComboTimeRatio();
       hudStateScratch.muted = audio.isMuted();
-      hudStateScratch.paused = loop.isPaused();
+      hudStateScratch.paused = manualPaused || autoPaused;
       hudStateScratch.restartReady =
         gameState !== 'GAME_OVER' ||
         (gameOverGraceTimer <= 0 && fireReleasedInGameOver);
@@ -599,17 +621,21 @@ function bootstrap(): void {
 
       if (!firstFrameRendered) {
         firstFrameRendered = true;
-        tryFinishBoot();
+        if (gameState === 'BOOT') {
+          gameState = 'MENU';
+        }
+        void poki.init().then(() => {
+          poki.gameLoadingFinished();
+        });
       }
     },
-  });
-
-  void poki.init().then(() => {
-    pokiInitReady = true;
-    tryFinishBoot();
   });
 
   loop.start();
 }
 
-bootstrap();
+try {
+  bootstrap();
+} catch (err) {
+  console.error('[Kickback Arena] Fatal bootstrap error:', err);
+}
