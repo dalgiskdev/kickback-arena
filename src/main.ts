@@ -78,6 +78,8 @@ function bootstrap(): void {
   let pokiInitReady = false;
   let firstFrameRendered = false;
   let dyingTimer = 0;
+  let gameOverGraceTimer = 0;
+  let fireReleasedInGameOver = false;
   let menuClock = 0;
   let commercialBreakInFlight = false;
 
@@ -182,6 +184,8 @@ function bootstrap(): void {
     arenaCamera.reset(0, 0);
     audio.setSkid(0);
     dyingTimer = 0;
+    gameOverGraceTimer = 0;
+    fireReleasedInGameOver = false;
     loop.resetAccumulator();
   };
 
@@ -243,6 +247,12 @@ function bootstrap(): void {
       }
     },
     onRestartClicked: () => {
+      if (
+        gameState === 'GAME_OVER' &&
+        (gameOverGraceTimer > 0 || !fireReleasedInGameOver)
+      ) {
+        return;
+      }
       handleRestartTrigger();
     },
     onMuteClicked: () => {
@@ -414,6 +424,7 @@ function bootstrap(): void {
     comboRatio: 0,
     muted: savedMuted,
     paused: false,
+    restartReady: true,
   };
 
   const tryFinishBoot = (): void => {
@@ -478,9 +489,24 @@ function bootstrap(): void {
             handleRestartTrigger();
           } else if (dyingTimer <= 0) {
             gameState = 'GAME_OVER';
+            gameOverGraceTimer = CFG.player.restartGraceDelay;
+            fireReleasedInGameOver = !inputState.fireHeld;
           }
         } else if (gameState === 'GAME_OVER') {
-          if (actions.confirmPressed || actions.restart) {
+          if (gameOverGraceTimer > 0) {
+            gameOverGraceTimer = Math.max(0, gameOverGraceTimer - frameDt);
+            fireReleasedInGameOver = !inputState.fireHeld;
+          } else if (!fireReleasedInGameOver && !inputState.fireHeld) {
+            fireReleasedInGameOver = true;
+          }
+
+          if (actions.restart) {
+            void restartFromDeathWithAdBreak();
+          } else if (
+            actions.confirmPressed &&
+            gameOverGraceTimer <= 0 &&
+            fireReleasedInGameOver
+          ) {
             void restartFromDeathWithAdBreak();
           }
         }
@@ -564,6 +590,9 @@ function bootstrap(): void {
       hudStateScratch.comboRatio = scoring.getComboTimeRatio();
       hudStateScratch.muted = audio.isMuted();
       hudStateScratch.paused = loop.isPaused();
+      hudStateScratch.restartReady =
+        gameState !== 'GAME_OVER' ||
+        (gameOverGraceTimer <= 0 && fireReleasedInGameOver);
       hud.update(hudStateScratch);
 
       arena.renderer.render(arena.scene, arenaCamera.camera);

@@ -45,6 +45,23 @@ export interface HudRenderState {
   comboRatio: number;
   muted: boolean;
   paused: boolean;
+  restartReady: boolean;
+}
+
+function makeUnfocusableButton(
+  btn: HTMLButtonElement,
+  onClick: () => void
+): void {
+  btn.type = 'button';
+  btn.tabIndex = -1;
+  btn.setAttribute('tabindex', '-1');
+  btn.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+  });
+  btn.addEventListener('click', () => {
+    btn.blur();
+    onClick();
+  });
 }
 
 const LOW_HP_THRESHOLD_RATIO = 0.32;
@@ -68,6 +85,7 @@ export class HudController {
   private readonly goScoreValEl: HTMLDivElement;
   private readonly goBestValEl: HTMLDivElement;
   private readonly goWaveValEl: HTMLDivElement;
+  private readonly restartBtnEl: HTMLButtonElement;
 
   private readonly hpTextEl: HTMLSpanElement;
   private readonly hpFillEl: HTMLDivElement;
@@ -93,6 +111,7 @@ export class HudController {
   private lastGameState: GameLifecycleState = 'BOOT';
   private lastMutedState = false;
   private lastPausedState = false;
+  private lastRestartReady = true;
   private lastCooldownState = false;
   private lastCrosshairHidden = false;
   private lastWeaponId: WeaponId = 'shotgun';
@@ -176,25 +195,21 @@ export class HudController {
     controls.className = 'hud-controls';
 
     this.muteBtnEl = document.createElement('button');
-    this.muteBtnEl.type = 'button';
     this.muteBtnEl.className = 'hud-pill';
     this.muteBtnEl.textContent = '[M] AUDIO: ON';
-    this.muteBtnEl.addEventListener('click', () => callbacks.onMuteClicked());
+    makeUnfocusableButton(this.muteBtnEl, () => callbacks.onMuteClicked());
     controls.appendChild(this.muteBtnEl);
 
     this.pauseBtnEl = document.createElement('button');
-    this.pauseBtnEl.type = 'button';
     this.pauseBtnEl.className = 'hud-pill';
     this.pauseBtnEl.textContent = '[P] PAUSE';
-    this.pauseBtnEl.addEventListener('click', () => callbacks.onPauseClicked());
+    makeUnfocusableButton(this.pauseBtnEl, () => callbacks.onPauseClicked());
     controls.appendChild(this.pauseBtnEl);
 
-    const resetPill = document.createElement('button');
-    resetPill.type = 'button';
-    resetPill.className = 'hud-pill';
-    resetPill.textContent = '[R] RESTART';
-    resetPill.addEventListener('click', () => callbacks.onRestartClicked());
-    controls.appendChild(resetPill);
+    const resetBadgeEl = document.createElement('div');
+    resetBadgeEl.className = 'hud-pill';
+    resetBadgeEl.textContent = '[R] RESTART';
+    controls.appendChild(resetBadgeEl);
 
     this.topbarEl.appendChild(controls);
     root.appendChild(this.topbarEl);
@@ -229,10 +244,9 @@ export class HudController {
     this.menuBestEl.className = 'hud-sub-prompt';
     this.menuBestEl.textContent = 'BEST SCORE: 0';
     const startBtn = document.createElement('button');
-    startBtn.type = 'button';
     startBtn.className = 'hud-action-btn';
     startBtn.textContent = 'PLAY';
-    startBtn.addEventListener('click', () => callbacks.onStartClicked());
+    makeUnfocusableButton(startBtn, () => callbacks.onStartClicked());
     const startSub = document.createElement('div');
     startSub.className = 'hud-sub-prompt';
     startSub.textContent = 'CLICK ANYWHERE OR PRESS SPACE';
@@ -305,11 +319,10 @@ export class HudController {
     statsGrid.appendChild(bestBox);
     statsGrid.appendChild(waveBox);
 
-    const restartBtn = document.createElement('button');
-    restartBtn.type = 'button';
-    restartBtn.className = 'hud-action-btn';
-    restartBtn.textContent = 'RESTART';
-    restartBtn.addEventListener('click', () => callbacks.onRestartClicked());
+    this.restartBtnEl = document.createElement('button');
+    this.restartBtnEl.className = 'hud-action-btn';
+    this.restartBtnEl.textContent = 'RESTART';
+    makeUnfocusableButton(this.restartBtnEl, () => callbacks.onRestartClicked());
 
     const goSub = document.createElement('div');
     goSub.className = 'hud-sub-prompt';
@@ -317,7 +330,7 @@ export class HudController {
 
     this.gameOverModalEl.appendChild(goTitle);
     this.gameOverModalEl.appendChild(statsGrid);
-    this.gameOverModalEl.appendChild(restartBtn);
+    this.gameOverModalEl.appendChild(this.restartBtnEl);
     this.gameOverModalEl.appendChild(goSub);
     root.appendChild(this.gameOverModalEl);
 
@@ -523,6 +536,11 @@ export class HudController {
         'visible',
         s.paused && s.gameState === 'PLAYING'
       );
+    }
+
+    if (s.restartReady !== this.lastRestartReady) {
+      this.lastRestartReady = s.restartReady;
+      this.restartBtnEl.classList.toggle('disabled', !s.restartReady);
     }
 
     if (s.gameState !== this.lastGameState) {

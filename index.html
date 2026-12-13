@@ -216,11 +216,17 @@
         text-transform: uppercase;
         font-weight: 700;
         white-space: nowrap;
+        pointer-events: none;
+        user-select: none;
       }
 
       button.hud-pill {
         pointer-events: auto;
         cursor: pointer;
+      }
+
+      button.hud-pill:focus {
+        outline: none;
       }
 
       button.hud-pill:hover {
@@ -316,10 +322,11 @@
       }
 
       .hud-modal {
+        display: none;
         position: absolute;
         top: 50%;
         left: 50%;
-        transform: translate(-50%, -50%) scale(0.96);
+        transform: translate(-50%, -50%);
         min-width: 340px;
         max-width: 92vw;
         padding: 28px 40px;
@@ -331,12 +338,11 @@
         text-align: center;
         opacity: 0;
         pointer-events: none;
-        transition: opacity 0.18s ease, transform 0.18s ease;
       }
 
       .hud-modal.visible {
+        display: block;
         opacity: 1;
-        transform: translate(-50%, -50%) scale(1);
         pointer-events: auto;
       }
 
@@ -423,9 +429,23 @@
         letter-spacing: 0.22em;
         text-transform: uppercase;
         cursor: pointer;
-        pointer-events: auto;
+        pointer-events: none;
         box-shadow: 0 0 24px rgba(53, 240, 208, 0.4);
-        transition: transform 0.1s ease, box-shadow 0.15s ease;
+        transition: transform 0.1s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+      }
+
+      .hud-action-btn:focus {
+        outline: none;
+      }
+
+      .hud-modal.visible .hud-action-btn {
+        pointer-events: auto;
+      }
+
+      .hud-modal.visible .hud-action-btn.disabled {
+        opacity: 0.5;
+        pointer-events: none;
+        cursor: default;
       }
 
       .hud-action-btn:hover {
