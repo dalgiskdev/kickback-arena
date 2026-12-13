@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { CFG } from '../config';
 import { Weapon, WeaponId } from '../game/weapons';
 
+export type GameLifecycleState =
+  | 'BOOT'
+  | 'MENU'
+  | 'PLAYING'
+  | 'DYING'
+  | 'GAME_OVER';
+
 interface FloatingTextSlot {
   active: boolean;
   el: HTMLDivElement;
@@ -11,10 +18,19 @@ interface FloatingTextSlot {
   y: number;
 }
 
+export interface HudCallbacks {
+  onStartClicked: () => void;
+  onRestartClicked: () => void;
+  onMuteClicked: () => void;
+  onPauseClicked: () => void;
+}
+
 export interface HudRenderState {
   frameDt: number;
+  gameState: GameLifecycleState;
   screenX: number;
   screenY: number;
+  isTouch: boolean;
   hp: number;
   maxHp: number;
   weapon: Weapon;
@@ -23,12 +39,12 @@ export interface HudRenderState {
   wave: number;
   hostiles: number;
   score: number;
+  bestScore: number;
   chain: number;
   multiplier: number;
   comboRatio: number;
   muted: boolean;
   paused: boolean;
-  gameOver: boolean;
 }
 
 const LOW_HP_THRESHOLD_RATIO = 0.32;
@@ -37,26 +53,35 @@ const POPUP_WORLD_Y = 1.6;
 const PERCENT = 100;
 
 export class HudController {
+  private readonly topbarEl: HTMLDivElement;
   private readonly crosshairEl: HTMLDivElement;
   private readonly hintEl: HTMLDivElement;
-  private readonly pauseBannerEl: HTMLDivElement;
-  private readonly gameOverBannerEl: HTMLDivElement;
-  private readonly gameOverSubEl: HTMLDivElement;
   private readonly waveBannerEl: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
+
+  private readonly menuModalEl: HTMLDivElement;
+  private readonly menuBestEl: HTMLDivElement;
+
+  private readonly pauseModalEl: HTMLDivElement;
+
+  private readonly gameOverModalEl: HTMLDivElement;
+  private readonly goScoreValEl: HTMLDivElement;
+  private readonly goBestValEl: HTMLDivElement;
+  private readonly goWaveValEl: HTMLDivElement;
 
   private readonly hpTextEl: HTMLSpanElement;
   private readonly hpFillEl: HTMLDivElement;
   private readonly weaponPillEl: HTMLDivElement;
 
   private readonly scoreValEl: HTMLDivElement;
+  private readonly bestSubEl: HTMLDivElement;
   private readonly waveSubEl: HTMLDivElement;
   private readonly comboBoxEl: HTMLDivElement;
   private readonly comboTextEl: HTMLDivElement;
   private readonly comboFillEl: HTMLDivElement;
 
-  private readonly mutePillEl: HTMLDivElement;
-  private readonly pausePillEl: HTMLDivElement;
+  private readonly muteBtnEl: HTMLButtonElement;
+  private readonly pauseBtnEl: HTMLButtonElement;
 
   private readonly floatingPool: FloatingTextSlot[] = [];
   private floatingCursor = 0;
@@ -65,22 +90,25 @@ export class HudController {
   private waveBannerTimer = 0;
   private toastTimer = 0;
 
+  private lastGameState: GameLifecycleState = 'BOOT';
   private lastMutedState = false;
   private lastPausedState = false;
-  private lastGameOverState = false;
   private lastCooldownState = false;
+  private lastCrosshairHidden = false;
   private lastWeaponId: WeaponId = 'shotgun';
   private lastAmmo = -1;
   private lastHpInt = -1;
   private lastScore = -1;
+  private lastBestScore = -1;
   private lastWave = -1;
   private lastHostiles = -1;
   private lastChain = -1;
+  private lastMultiplier = 1;
   private hintHidden = false;
 
-  public constructor(root: HTMLElement) {
-    const topbar = document.createElement('div');
-    topbar.className = 'hud-topbar';
+  public constructor(root: HTMLElement, callbacks: HudCallbacks) {
+    this.topbarEl = document.createElement('div');
+    this.topbarEl.className = 'hud-topbar dimmed';
 
     const leftStack = document.createElement('div');
     leftStack.className = 'hud-left-stack';
@@ -109,7 +137,7 @@ export class HudController {
     this.weaponPillEl.className = 'hud-pill';
     this.weaponPillEl.textContent = 'SHOTGUN // INF';
     leftStack.appendChild(this.weaponPillEl);
-    topbar.appendChild(leftStack);
+    this.topbarEl.appendChild(leftStack);
 
     const centerStack = document.createElement('div');
     centerStack.className = 'hud-center-stack';
@@ -118,6 +146,11 @@ export class HudController {
     this.scoreValEl.className = 'hud-score-val';
     this.scoreValEl.textContent = '0';
     centerStack.appendChild(this.scoreValEl);
+
+    this.bestSubEl = document.createElement('div');
+    this.bestSubEl.className = 'hud-best-sub';
+    this.bestSubEl.textContent = 'BEST: 0';
+    centerStack.appendChild(this.bestSubEl);
 
     this.waveSubEl = document.createElement('div');
     this.waveSubEl.className = 'hud-wave-sub';
@@ -137,28 +170,34 @@ export class HudController {
     this.comboBoxEl.appendChild(comboBar);
     centerStack.appendChild(this.comboBoxEl);
 
-    topbar.appendChild(centerStack);
+    this.topbarEl.appendChild(centerStack);
 
     const controls = document.createElement('div');
     controls.className = 'hud-controls';
 
-    this.mutePillEl = document.createElement('div');
-    this.mutePillEl.className = 'hud-pill';
-    this.mutePillEl.textContent = '[M] AUDIO: ON';
-    controls.appendChild(this.mutePillEl);
+    this.muteBtnEl = document.createElement('button');
+    this.muteBtnEl.type = 'button';
+    this.muteBtnEl.className = 'hud-pill';
+    this.muteBtnEl.textContent = '[M] AUDIO: ON';
+    this.muteBtnEl.addEventListener('click', () => callbacks.onMuteClicked());
+    controls.appendChild(this.muteBtnEl);
 
-    this.pausePillEl = document.createElement('div');
-    this.pausePillEl.className = 'hud-pill';
-    this.pausePillEl.textContent = '[P] PAUSE';
-    controls.appendChild(this.pausePillEl);
+    this.pauseBtnEl = document.createElement('button');
+    this.pauseBtnEl.type = 'button';
+    this.pauseBtnEl.className = 'hud-pill';
+    this.pauseBtnEl.textContent = '[P] PAUSE';
+    this.pauseBtnEl.addEventListener('click', () => callbacks.onPauseClicked());
+    controls.appendChild(this.pauseBtnEl);
 
-    const resetPill = document.createElement('div');
+    const resetPill = document.createElement('button');
+    resetPill.type = 'button';
     resetPill.className = 'hud-pill';
     resetPill.textContent = '[R] RESTART';
+    resetPill.addEventListener('click', () => callbacks.onRestartClicked());
     controls.appendChild(resetPill);
 
-    topbar.appendChild(controls);
-    root.appendChild(topbar);
+    this.topbarEl.appendChild(controls);
+    root.appendChild(this.topbarEl);
 
     this.waveBannerEl = document.createElement('div');
     this.waveBannerEl.className = 'hud-wave-banner';
@@ -169,27 +208,120 @@ export class HudController {
     root.appendChild(this.toastEl);
 
     this.hintEl = document.createElement('div');
-    this.hintEl.className = 'hud-hint';
+    this.hintEl.className = 'hud-hint hidden';
     this.hintEl.textContent = 'SHOOT TO MOVE';
     root.appendChild(this.hintEl);
 
-    this.pauseBannerEl = document.createElement('div');
-    this.pauseBannerEl.className = 'hud-pause-banner';
-    this.pauseBannerEl.innerHTML =
-      'PAUSED<div class="hud-pause-sub">PRESS P TO RESUME</div>';
-    root.appendChild(this.pauseBannerEl);
+    // MENU MODAL
+    this.menuModalEl = document.createElement('div');
+    this.menuModalEl.className = 'hud-modal';
+    const menuTitle = document.createElement('div');
+    menuTitle.className = 'hud-modal-title';
+    menuTitle.textContent = 'KICKBACK ARENA';
+    const menuTagline = document.createElement('div');
+    menuTagline.className = 'hud-modal-tagline';
+    menuTagline.textContent = 'NO ENGINE // ONLY WEAPON RECOIL';
+    const menuControls = document.createElement('div');
+    menuControls.className = 'hud-modal-controls-hint';
+    menuControls.innerHTML =
+      'AIM WITH MOUSE OR TOUCH &bull; HOLD LMB / SPACE TO FIRE<br/>[P] PAUSE &bull; [M] MUTE &bull; [R] QUICK RESTART';
+    this.menuBestEl = document.createElement('div');
+    this.menuBestEl.className = 'hud-sub-prompt';
+    this.menuBestEl.textContent = 'BEST SCORE: 0';
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'hud-action-btn';
+    startBtn.textContent = 'PLAY';
+    startBtn.addEventListener('click', () => callbacks.onStartClicked());
+    const startSub = document.createElement('div');
+    startSub.className = 'hud-sub-prompt';
+    startSub.textContent = 'CLICK ANYWHERE OR PRESS SPACE';
 
-    this.gameOverBannerEl = document.createElement('div');
-    this.gameOverBannerEl.className = 'hud-gameover-banner';
+    this.menuModalEl.appendChild(menuTitle);
+    this.menuModalEl.appendChild(menuTagline);
+    this.menuModalEl.appendChild(menuControls);
+    this.menuModalEl.appendChild(this.menuBestEl);
+    this.menuModalEl.appendChild(startBtn);
+    this.menuModalEl.appendChild(startSub);
+    root.appendChild(this.menuModalEl);
+
+    // PAUSE MODAL
+    this.pauseModalEl = document.createElement('div');
+    this.pauseModalEl.className = 'hud-modal';
+    const pauseTitle = document.createElement('div');
+    pauseTitle.className = 'hud-modal-title';
+    pauseTitle.textContent = 'PAUSED';
+    const pauseSub = document.createElement('div');
+    pauseSub.className = 'hud-sub-prompt';
+    pauseSub.textContent = 'PRESS P TO RESUME';
+    this.pauseModalEl.appendChild(pauseTitle);
+    this.pauseModalEl.appendChild(pauseSub);
+    root.appendChild(this.pauseModalEl);
+
+    // GAME OVER MODAL
+    this.gameOverModalEl = document.createElement('div');
+    this.gameOverModalEl.className = 'hud-modal gameover';
     const goTitle = document.createElement('div');
-    goTitle.textContent = 'SHATTERED';
-    this.gameOverSubEl = document.createElement('div');
-    this.gameOverSubEl.className = 'hud-pause-sub';
-    this.gameOverSubEl.textContent = 'PRESS R OR CLICK TO RESTART';
-    this.gameOverBannerEl.appendChild(goTitle);
-    this.gameOverBannerEl.appendChild(this.gameOverSubEl);
-    root.appendChild(this.gameOverBannerEl);
+    goTitle.className = 'hud-modal-title';
+    goTitle.textContent = 'GAME OVER';
 
+    const statsGrid = document.createElement('div');
+    statsGrid.className = 'hud-stats-grid';
+
+    const scoreBox = document.createElement('div');
+    scoreBox.className = 'hud-stat-box';
+    const scoreLbl = document.createElement('div');
+    scoreLbl.className = 'hud-stat-label';
+    scoreLbl.textContent = 'SCORE';
+    this.goScoreValEl = document.createElement('div');
+    this.goScoreValEl.className = 'hud-stat-value';
+    this.goScoreValEl.textContent = '0';
+    scoreBox.appendChild(scoreLbl);
+    scoreBox.appendChild(this.goScoreValEl);
+
+    const bestBox = document.createElement('div');
+    bestBox.className = 'hud-stat-box';
+    const bestLbl = document.createElement('div');
+    bestLbl.className = 'hud-stat-label';
+    bestLbl.textContent = 'BEST';
+    this.goBestValEl = document.createElement('div');
+    this.goBestValEl.className = 'hud-stat-value best';
+    this.goBestValEl.textContent = '0';
+    bestBox.appendChild(bestLbl);
+    bestBox.appendChild(this.goBestValEl);
+
+    const waveBox = document.createElement('div');
+    waveBox.className = 'hud-stat-box';
+    const waveLbl = document.createElement('div');
+    waveLbl.className = 'hud-stat-label';
+    waveLbl.textContent = 'WAVE REACHED';
+    this.goWaveValEl = document.createElement('div');
+    this.goWaveValEl.className = 'hud-stat-value';
+    this.goWaveValEl.textContent = '1';
+    waveBox.appendChild(waveLbl);
+    waveBox.appendChild(this.goWaveValEl);
+
+    statsGrid.appendChild(scoreBox);
+    statsGrid.appendChild(bestBox);
+    statsGrid.appendChild(waveBox);
+
+    const restartBtn = document.createElement('button');
+    restartBtn.type = 'button';
+    restartBtn.className = 'hud-action-btn';
+    restartBtn.textContent = 'RESTART';
+    restartBtn.addEventListener('click', () => callbacks.onRestartClicked());
+
+    const goSub = document.createElement('div');
+    goSub.className = 'hud-sub-prompt';
+    goSub.textContent = 'CLICK, SPACE OR R FOR INSTANT RESTART';
+
+    this.gameOverModalEl.appendChild(goTitle);
+    this.gameOverModalEl.appendChild(statsGrid);
+    this.gameOverModalEl.appendChild(restartBtn);
+    this.gameOverModalEl.appendChild(goSub);
+    root.appendChild(this.gameOverModalEl);
+
+    // CROSSHAIR
     this.crosshairEl = document.createElement('div');
     this.crosshairEl.className = 'hud-crosshair';
     const ring = document.createElement('div');
@@ -245,7 +377,13 @@ export class HudController {
     this.projScratch.project(camera);
     const sx = (this.projScratch.x * NDC_HALF + NDC_HALF) * window.innerWidth;
     const sy = (-this.projScratch.y * NDC_HALF + NDC_HALF) * window.innerHeight;
-    this.spawnFloatingText(text, sx, sy, colorCss, CFG.juice.floatingTextDefaultLife);
+    this.spawnFloatingText(
+      text,
+      sx,
+      sy,
+      colorCss,
+      CFG.juice.floatingTextDefaultLife
+    );
   }
 
   public spawnFloatingText(
@@ -282,7 +420,22 @@ export class HudController {
   }
 
   public update(s: HudRenderState): void {
-    this.crosshairEl.style.transform = `translate3d(${s.screenX}px, ${s.screenY}px, 0)`;
+    const hideCrosshair =
+      s.isTouch ||
+      s.gameState === 'BOOT' ||
+      s.gameState === 'MENU' ||
+      s.gameState === 'GAME_OVER' ||
+      s.paused;
+
+    if (hideCrosshair !== this.lastCrosshairHidden) {
+      this.lastCrosshairHidden = hideCrosshair;
+      this.crosshairEl.classList.toggle('hidden', hideCrosshair);
+      document.body.classList.toggle('ui-cursor', hideCrosshair);
+    }
+
+    if (!hideCrosshair) {
+      this.crosshairEl.style.transform = `translate3d(${s.screenX}px, ${s.screenY}px, 0)`;
+    }
 
     const onCooldown = !s.weaponReady;
     if (onCooldown !== this.lastCooldownState) {
@@ -318,6 +471,12 @@ export class HudController {
       this.scoreValEl.textContent = `${s.score}`;
     }
 
+    if (s.bestScore !== this.lastBestScore) {
+      this.lastBestScore = s.bestScore;
+      this.bestSubEl.textContent = `BEST: ${s.bestScore}`;
+      this.menuBestEl.textContent = `BEST SCORE: ${s.bestScore}`;
+    }
+
     if (s.wave !== this.lastWave || s.hostiles !== this.lastHostiles) {
       this.lastWave = s.wave;
       this.lastHostiles = s.hostiles;
@@ -330,36 +489,57 @@ export class HudController {
       this.comboBoxEl.classList.toggle('visible', showCombo);
       if (showCombo) {
         this.comboTextEl.textContent = `x${s.multiplier} COMBO (${s.chain} CHAIN)`;
+        if (s.multiplier > this.lastMultiplier) {
+          this.comboBoxEl.classList.remove('pop');
+          void this.comboBoxEl.offsetWidth;
+          this.comboBoxEl.classList.add('pop');
+        }
       }
+      this.lastMultiplier = s.multiplier;
     }
     if (s.chain >= 2) {
       this.comboFillEl.style.width = `${(s.comboRatio * PERCENT).toFixed(1)}%`;
     }
 
-    if (!this.hintHidden && s.shotsFired >= CFG.player.hintFadeShots) {
-      this.hintHidden = true;
-      this.hintEl.classList.add('hidden');
+    const shouldShowHint =
+      s.gameState === 'PLAYING' && s.shotsFired < CFG.player.hintFadeShots;
+    const hideHint = !shouldShowHint;
+    if (hideHint !== this.hintHidden) {
+      this.hintHidden = hideHint;
+      this.hintEl.classList.toggle('hidden', hideHint);
     }
 
     if (s.muted !== this.lastMutedState) {
       this.lastMutedState = s.muted;
-      this.mutePillEl.textContent = s.muted ? '[M] AUDIO: MUTED' : '[M] AUDIO: ON';
-      this.mutePillEl.classList.toggle('active', s.muted);
+      this.muteBtnEl.textContent = s.muted ? '[M] AUDIO: MUTED' : '[M] AUDIO: ON';
+      this.muteBtnEl.classList.toggle('active', s.muted);
     }
 
     if (s.paused !== this.lastPausedState) {
       this.lastPausedState = s.paused;
-      this.pausePillEl.textContent = s.paused ? '[P] RESUME' : '[P] PAUSE';
-      this.pausePillEl.classList.toggle('active', s.paused);
-      this.pauseBannerEl.classList.toggle('visible', s.paused && !s.gameOver);
+      this.pauseBtnEl.textContent = s.paused ? '[P] RESUME' : '[P] PAUSE';
+      this.pauseBtnEl.classList.toggle('active', s.paused);
+      this.pauseModalEl.classList.toggle(
+        'visible',
+        s.paused && s.gameState === 'PLAYING'
+      );
     }
 
-    if (s.gameOver !== this.lastGameOverState) {
-      this.lastGameOverState = s.gameOver;
-      this.gameOverBannerEl.classList.toggle('visible', s.gameOver);
-      if (s.gameOver) {
-        this.pauseBannerEl.classList.remove('visible');
-        this.gameOverSubEl.textContent = `SCORE ${s.score} // WAVE ${s.wave} — PRESS R OR CLICK`;
+    if (s.gameState !== this.lastGameState) {
+      this.lastGameState = s.gameState;
+      this.menuModalEl.classList.toggle('visible', s.gameState === 'MENU');
+      this.topbarEl.classList.toggle(
+        'dimmed',
+        s.gameState === 'BOOT' || s.gameState === 'MENU'
+      );
+
+      const isGameOver = s.gameState === 'GAME_OVER';
+      this.gameOverModalEl.classList.toggle('visible', isGameOver);
+      if (isGameOver) {
+        this.pauseModalEl.classList.remove('visible');
+        this.goScoreValEl.textContent = `${s.score}`;
+        this.goBestValEl.textContent = `${s.bestScore}`;
+        this.goWaveValEl.textContent = `${s.wave}`;
       }
     }
 

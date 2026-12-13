@@ -1,4 +1,19 @@
 export const CFG = {
+  storage: {
+    bestScoreKey: 'kickback.best',
+    mutedKey: 'kickback.muted',
+  },
+
+  sdk: {
+    initTimeoutMs: 2500,
+    commercialTimeoutMs: 12000,
+  },
+
+  menu: {
+    orbitRadius: 6.5,
+    orbitSpeed: 0.32,
+  },
+
   sim: {
     dt: 1 / 60,
     maxFrameDelta: 0.05,
