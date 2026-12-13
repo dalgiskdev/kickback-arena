@@ -70,17 +70,3 @@ Test subpath hosting compatibility (simulating `https://<user>.github.io/<repo>/
 mkdir -p /tmp/subpath-test/kickback-arena && cp -r dist/* /tmp/subpath-test/kickback-arena/
 npx serve /tmp/subpath-test
 ```
-
----
-
-## Deployment
-
-### GitHub Pages
-1. Push to the `main` branch.
-2. In your GitHub repository **Settings → Pages**, set **Build and deployment → Source** to **GitHub Actions**.
-3. [`.github/workflows/deploy.yml`](./.github/workflows/deploy.yml) automatically runs `npm ci && npm run build` and deploys `dist/` via `actions/configure-pages`, `actions/upload-pages-artifact`, and `actions/deploy-pages`.
-4. `vite.config.ts` uses `base: './'` so all bundled scripts and styles resolve cleanly from any repository subpath.
-
-### Poki Portal
-1. Verify the Poki SDK script URL in [`index.html`](./index.html) against the latest official Poki documentation.
-2. Run `npm run build` and zip the contents of `dist/` (`index.html` at the archive root).
