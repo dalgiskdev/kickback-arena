@@ -1,0 +1,544 @@
+import { CFG } from '../config';
+
+const NOISE_MIN = -1;
+const NOISE_SPAN = 2;
+const GAIN_RAMP_TC = 0.012;
+
+type AudioContextCtor = typeof AudioContext;
+
+function getAudioContextConstructor(): AudioContextCtor | null {
+  const win = window as Window & { webkitAudioContext?: AudioContextCtor };
+  return window.AudioContext ?? win.webkitAudioContext ?? null;
+}
+
+export class SynthAudio {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private skidGain: GainNode | null = null;
+  private muted = false;
+  private minigunToggle = false;
+
+  public unlock(): void {
+    if (!this.ctx) {
+      this.initGraph();
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+  }
+
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.ctx && this.masterGain) {
+      const target = muted ? 0 : CFG.audio.masterGain;
+      this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, GAIN_RAMP_TC);
+    }
+    if (muted && this.ctx && this.skidGain) {
+      this.skidGain.gain.setTargetAtTime(0, this.ctx.currentTime, GAIN_RAMP_TC);
+    }
+  }
+
+  public isMuted(): boolean {
+    return this.muted;
+  }
+
+  public toggleMuted(): boolean {
+    this.setMuted(!this.muted);
+    return this.muted;
+  }
+
+  public shotgun(): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain || !this.noiseBuffer) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.shotgun;
+
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = this.noiseBuffer;
+
+    const bandpass = ctx.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.setValueAtTime(cfg.bandpassFreq, now);
+    bandpass.Q.setValueAtTime(cfg.bandpassQ, now);
+
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(cfg.noiseGain, now);
+    noiseGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.noiseDuration);
+
+    noiseSrc.connect(bandpass);
+    bandpass.connect(noiseGain);
+    noiseGain.connect(this.masterGain);
+
+    const randomOffset =
+      Math.random() * Math.max(0, CFG.audio.noiseBufferSeconds - cfg.noiseDuration);
+    noiseSrc.start(now, randomOffset, cfg.noiseDuration);
+    noiseSrc.stop(now + cfg.noiseDuration);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(cfg.thumpStartFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(cfg.thumpEndFreq, now + cfg.thumpDecay);
+
+    const thumpGain = ctx.createGain();
+    thumpGain.gain.setValueAtTime(cfg.thumpGain, now);
+    thumpGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.thumpDecay);
+
+    osc.connect(thumpGain);
+    thumpGain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + cfg.thumpDecay);
+  }
+
+  public minigun(): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain || !this.noiseBuffer) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.minigun;
+    this.minigunToggle = !this.minigunToggle;
+    const sign = this.minigunToggle ? 1 : -1;
+    const pitchMult = 1 + sign * cfg.pitchVariance * (0.65 + Math.random() * 0.35);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(cfg.baseFreq * pitchMult, now);
+
+    const sqGain = ctx.createGain();
+    sqGain.gain.setValueAtTime(cfg.squareGain, now);
+    sqGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.duration);
+
+    osc.connect(sqGain);
+    sqGain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + cfg.duration);
+
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = this.noiseBuffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(cfg.highpassFreq, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(cfg.noiseGain, now);
+    nGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.noiseDuration);
+
+    noiseSrc.connect(hp);
+    hp.connect(nGain);
+    nGain.connect(this.masterGain);
+
+    const offset =
+      Math.random() * Math.max(0, CFG.audio.noiseBufferSeconds - cfg.noiseDuration);
+    noiseSrc.start(now, offset, cfg.noiseDuration);
+    noiseSrc.stop(now + cfg.noiseDuration);
+  }
+
+  public railgunCharge(): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.railgunCharge;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(cfg.startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(cfg.endFreq, now + cfg.duration);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(cfg.minGain, now);
+    gain.gain.linearRampToValueAtTime(cfg.gain, now + cfg.duration);
+    gain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.duration + GAIN_RAMP_TC);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + cfg.duration + GAIN_RAMP_TC);
+  }
+
+  public railgun(): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain || !this.noiseBuffer) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.railgun;
+
+    const saw = ctx.createOscillator();
+    saw.type = 'sawtooth';
+    saw.frequency.setValueAtTime(cfg.sweepStartFreq, now);
+    saw.frequency.exponentialRampToValueAtTime(
+      cfg.sweepEndFreq,
+      now + cfg.sweepDuration
+    );
+
+    const sawGain = ctx.createGain();
+    sawGain.gain.setValueAtTime(cfg.sawGain, now);
+    sawGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.sweepDuration);
+
+    saw.connect(sawGain);
+    sawGain.connect(this.masterGain);
+    saw.start(now);
+    saw.stop(now + cfg.sweepDuration);
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(cfg.subFreq, now);
+
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(cfg.subGain, now);
+    subGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.subDuration);
+
+    sub.connect(subGain);
+    subGain.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + cfg.subDuration);
+
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = this.noiseBuffer;
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(cfg.noiseGain, now);
+    nGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.noiseDuration);
+
+    noiseSrc.connect(nGain);
+    nGain.connect(this.masterGain);
+    const offset =
+      Math.random() * Math.max(0, CFG.audio.noiseBufferSeconds - cfg.noiseDuration);
+    noiseSrc.start(now, offset, cfg.noiseDuration);
+    noiseSrc.stop(now + cfg.noiseDuration);
+  }
+
+  public pickup(): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.pickup;
+    this.playToneNote(ctx, 'triangle', cfg.note1Freq, now, cfg.noteDuration, cfg.gain);
+    this.playToneNote(
+      ctx,
+      'triangle',
+      cfg.note2Freq,
+      now + cfg.note2Delay,
+      cfg.noteDuration,
+      cfg.gain
+    );
+  }
+
+  public hit(dmg: number): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain || !this.noiseBuffer) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.hit;
+    const scale = Math.min(1, Math.max(cfg.minScale, dmg / cfg.refDamage));
+
+    const tri = ctx.createOscillator();
+    tri.type = 'triangle';
+    tri.frequency.setValueAtTime(cfg.freq, now);
+
+    const triGain = ctx.createGain();
+    triGain.gain.setValueAtTime(cfg.triMaxGain * scale, now);
+    triGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.duration);
+
+    tri.connect(triGain);
+    triGain.connect(this.masterGain);
+    tri.start(now);
+    tri.stop(now + cfg.duration);
+
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = this.noiseBuffer;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(cfg.bandpassFreq, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(cfg.noiseMaxGain * scale, now);
+    nGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.noiseDuration);
+
+    noiseSrc.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(this.masterGain);
+    const offset =
+      Math.random() * Math.max(0, CFG.audio.noiseBufferSeconds - cfg.noiseDuration);
+    noiseSrc.start(now, offset, cfg.noiseDuration);
+    noiseSrc.stop(now + cfg.noiseDuration);
+  }
+
+  public explosion(): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain || !this.noiseBuffer) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.explosion;
+
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = this.noiseBuffer;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(cfg.lpStartFreq, now);
+    lp.frequency.exponentialRampToValueAtTime(cfg.lpEndFreq, now + cfg.duration);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(cfg.noiseGain, now);
+    nGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.duration);
+
+    noiseSrc.connect(lp);
+    lp.connect(nGain);
+    nGain.connect(this.masterGain);
+    const offset =
+      Math.random() * Math.max(0, CFG.audio.noiseBufferSeconds - cfg.duration);
+    noiseSrc.start(now, offset, cfg.duration);
+    noiseSrc.stop(now + cfg.duration);
+
+    const sine = ctx.createOscillator();
+    sine.type = 'sine';
+    sine.frequency.setValueAtTime(cfg.sineStartFreq, now);
+    sine.frequency.exponentialRampToValueAtTime(cfg.sineEndFreq, now + cfg.duration);
+
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(cfg.sineGain, now);
+    sGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.duration);
+
+    sine.connect(sGain);
+    sGain.connect(this.masterGain);
+    sine.start(now);
+    sine.stop(now + cfg.duration);
+  }
+
+  public waveStart(): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.waveStart;
+    this.playToneNote(ctx, 'sawtooth', cfg.note1Freq, now, cfg.noteDuration, cfg.gain);
+    this.playToneNote(
+      ctx,
+      'sawtooth',
+      cfg.note2Freq,
+      now + cfg.note2Delay,
+      cfg.noteDuration,
+      cfg.gain
+    );
+  }
+
+  public gameOver(): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.gameOver;
+    for (let i = 0; i < cfg.notes.length; i++) {
+      const freq = cfg.notes[i]!;
+      this.playToneNote(
+        ctx,
+        'triangle',
+        freq,
+        now + i * cfg.stepDelay,
+        cfg.noteDuration,
+        cfg.gain
+      );
+    }
+  }
+
+  public bounce(intensity: number): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain || !this.noiseBuffer) {
+      return;
+    }
+
+    const clamped = Math.min(1, Math.max(0, intensity));
+    if (clamped <= 0) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.bounce;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(cfg.sineStartFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(cfg.sineEndFreq, now + cfg.sineDuration);
+
+    const oscGain = ctx.createGain();
+    const peakSine = Math.max(cfg.minGain * 2, cfg.sineMaxGain * clamped);
+    oscGain.gain.setValueAtTime(peakSine, now);
+    oscGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.sineDuration);
+
+    osc.connect(oscGain);
+    oscGain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + cfg.sineDuration);
+
+    const tickSrc = ctx.createBufferSource();
+    tickSrc.buffer = this.noiseBuffer;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(cfg.tickHighpassFreq, now);
+
+    const tickGain = ctx.createGain();
+    const peakTick = Math.max(cfg.minGain * 2, cfg.tickMaxGain * clamped);
+    tickGain.gain.setValueAtTime(peakTick, now);
+    tickGain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.tickDuration);
+
+    tickSrc.connect(hp);
+    hp.connect(tickGain);
+    tickGain.connect(this.masterGain);
+
+    const offset =
+      Math.random() * Math.max(0, CFG.audio.noiseBufferSeconds - cfg.tickDuration);
+    tickSrc.start(now, offset, cfg.tickDuration);
+    tickSrc.stop(now + cfg.tickDuration);
+  }
+
+  public setSkid(intensity: number): void {
+    if (!this.ctx || !this.skidGain) {
+      return;
+    }
+    const target = this.muted
+      ? 0
+      : Math.min(CFG.audio.skid.maxGain, Math.max(0, intensity));
+    this.skidGain.gain.setTargetAtTime(
+      target,
+      this.ctx.currentTime,
+      CFG.audio.skid.smoothingTimeConstant
+    );
+  }
+
+  public uiClick(): void {
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain) {
+      return;
+    }
+
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.uiClick;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(cfg.freq, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(cfg.gain, now);
+    gain.gain.exponentialRampToValueAtTime(cfg.minGain, now + cfg.duration);
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + cfg.duration);
+  }
+
+  private playToneNote(
+    ctx: AudioContext,
+    type: OscillatorType,
+    freq: number,
+    startTime: number,
+    duration: number,
+    peakGain: number
+  ): void {
+    if (!this.masterGain) {
+      return;
+    }
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, startTime);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(peakGain, startTime);
+    gain.gain.exponentialRampToValueAtTime(
+      CFG.audio.uiClick.minGain,
+      startTime + duration
+    );
+
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(startTime);
+    osc.stop(startTime + duration);
+  }
+
+  private ensureActive(): AudioContext | null {
+    if (!this.ctx) {
+      this.initGraph();
+    }
+    if (!this.ctx || this.muted) {
+      return null;
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    return this.ctx;
+  }
+
+  private initGraph(): void {
+    const Ctor = getAudioContextConstructor();
+    if (!Ctor) {
+      return;
+    }
+
+    const ctx = new Ctor();
+    this.ctx = ctx;
+
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.setValueAtTime(CFG.audio.compressorThreshold, ctx.currentTime);
+    compressor.knee.setValueAtTime(CFG.audio.compressorKnee, ctx.currentTime);
+    compressor.ratio.setValueAtTime(CFG.audio.compressorRatio, ctx.currentTime);
+    compressor.attack.setValueAtTime(CFG.audio.compressorAttack, ctx.currentTime);
+    compressor.release.setValueAtTime(CFG.audio.compressorRelease, ctx.currentTime);
+    compressor.connect(ctx.destination);
+
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(this.muted ? 0 : CFG.audio.masterGain, ctx.currentTime);
+    master.connect(compressor);
+    this.masterGain = master;
+
+    const sampleCount = Math.floor(ctx.sampleRate * CFG.audio.noiseBufferSeconds);
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      channel[i] = NOISE_MIN + Math.random() * NOISE_SPAN;
+    }
+    this.noiseBuffer = buffer;
+
+    const skidSrc = ctx.createBufferSource();
+    skidSrc.buffer = buffer;
+    skidSrc.loop = true;
+
+    const skidFilter = ctx.createBiquadFilter();
+    skidFilter.type = 'bandpass';
+    skidFilter.frequency.setValueAtTime(CFG.audio.skid.bandpassFreq, ctx.currentTime);
+    skidFilter.Q.setValueAtTime(CFG.audio.skid.bandpassQ, ctx.currentTime);
+
+    const skidGain = ctx.createGain();
+    skidGain.gain.setValueAtTime(0, ctx.currentTime);
+
+    skidSrc.connect(skidFilter);
+    skidFilter.connect(skidGain);
+    skidGain.connect(master);
+    skidSrc.start();
+    this.skidGain = skidGain;
+  }
+}
