@@ -228,18 +228,6 @@ function bootstrap(): void {
     loop.resetAccumulator();
   };
 
-  const startFreshRun = (): void => {
-    audio.unlock();
-    manualPaused = false;
-    autoPaused = false;
-    reviveUsedThisRun = false;
-    syncLoopPause();
-    resetArenaEntities();
-    cosmetics.startNewRun();
-    gameState = 'PLAYING';
-    waves.startFromWaveOne();
-    poki.gameplayStart();
-  };
 
   const runPendingMilestoneBreakOnResume = async (
     targetWave: number
@@ -476,7 +464,19 @@ function bootstrap(): void {
       void restartAfterDeath();
     } else if (gameState === 'PLAYING') {
       audio.uiClick();
-      startFreshRun();
+      const restartWave = Math.max(1, waves.getCurrentWave());
+      let restartScore = runScoreOffset;
+      for (let i = 0; i < runProgress.checkpoints.length; i++) {
+        const cp = runProgress.checkpoints[i];
+        if (cp !== undefined && cp.wave === restartWave) {
+          restartScore = cp.score;
+        }
+      }
+      runProgress.runScore = restartScore;
+      runProgress.activeWave = restartWave;
+      selectedStartWave = restartWave;
+      saveRunProgress(CFG.storage.runKey, runProgress);
+      startRunFromSelection();
     } else if (gameState === 'MENU') {
       audio.uiClick();
       startRunFromSelection();
