@@ -492,8 +492,8 @@
       .hud-go-actions .hud-action-btn,
       .hud-go-actions .hud-secondary-btn {
         margin-top: 0;
-        min-width: clamp(180px, 46vw, 240px);
-        min-height: 44px;
+        min-width: clamp(190px, 48vw, 240px);
+        min-height: 52px;
       }
 
       .hud-secondary-btn {
@@ -894,7 +894,23 @@
   </head>
   <body>
     <div id="canvas-container"></div>
-    <div id="hud-root"></div>
+    <div id="hud-root">
+      <button
+        id="btn-revive-continue"
+        class="hud-revive-btn hidden"
+        type="button"
+        tabindex="-1"
+      >
+        <span class="hud-revive-main">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="3.5" stroke="#ffffff" stroke-width="2" />
+            <polygon points="10,8.5 16.5,12 10,15.5" fill="#ffffff" />
+          </svg>
+          <span>CONTINUE</span>
+        </span>
+        <span class="hud-revive-sub">watch a short ad</span>
+      </button>
+    </div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

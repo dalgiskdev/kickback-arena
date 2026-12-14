@@ -529,20 +529,27 @@ export class HudController {
     const goActions = document.createElement('div');
     goActions.className = 'hud-go-actions';
 
-    this.reviveBtnEl = document.createElement('button');
-    this.reviveBtnEl.className = 'hud-revive-btn hidden';
-    const reviveMain = document.createElement('span');
-    reviveMain.className = 'hud-revive-main';
-    reviveMain.innerHTML =
-      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
-      '<rect x="2" y="4" width="20" height="16" rx="3.5" stroke="#ffffff" stroke-width="2"/>' +
-      '<polygon points="10,8.5 16.5,12 10,15.5" fill="#ffffff"/>' +
-      '</svg><span>CONTINUE</span>';
-    const reviveSub = document.createElement('span');
-    reviveSub.className = 'hud-revive-sub';
-    reviveSub.textContent = 'resume run';
-    this.reviveBtnEl.appendChild(reviveMain);
-    this.reviveBtnEl.appendChild(reviveSub);
+    const existingReviveBtn = document.getElementById('btn-revive-continue');
+    if (existingReviveBtn instanceof HTMLButtonElement) {
+      this.reviveBtnEl = existingReviveBtn;
+      this.reviveBtnEl.className = 'hud-revive-btn hidden';
+    } else {
+      this.reviveBtnEl = document.createElement('button');
+      this.reviveBtnEl.id = 'btn-revive-continue';
+      this.reviveBtnEl.className = 'hud-revive-btn hidden';
+      const reviveMain = document.createElement('span');
+      reviveMain.className = 'hud-revive-main';
+      reviveMain.innerHTML =
+        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+        '<rect x="2" y="4" width="20" height="16" rx="3.5" stroke="#ffffff" stroke-width="2"/>' +
+        '<polygon points="10,8.5 16.5,12 10,15.5" fill="#ffffff"/>' +
+        '</svg><span>CONTINUE</span>';
+      const reviveSub = document.createElement('span');
+      reviveSub.className = 'hud-revive-sub';
+      reviveSub.textContent = 'watch a short ad';
+      this.reviveBtnEl.appendChild(reviveMain);
+      this.reviveBtnEl.appendChild(reviveSub);
+    }
     makeUnfocusableButton(this.reviveBtnEl, () => callbacks.onReviveClicked());
     goActions.appendChild(this.reviveBtnEl);
 
