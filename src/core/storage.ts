@@ -79,6 +79,8 @@ export interface RunCheckpoint {
 export interface RunProgress {
   activeWave: number;
   checkpoints: RunCheckpoint[];
+  reachedWaves: number[];
+  runScore: number;
   pendingMilestoneBreak: boolean;
 }
 
@@ -86,6 +88,8 @@ export function createDefaultRunProgress(): RunProgress {
   return {
     activeWave: 1,
     checkpoints: [{ wave: 1, score: 0 }],
+    reachedWaves: [1],
+    runScore: 0,
     pendingMilestoneBreak: false,
   };
 }
@@ -101,10 +105,12 @@ export function loadRunProgress(key: string): RunProgress {
       return createDefaultRunProgress();
     }
     const obj = parsed as Record<string, unknown>;
-    const rawCheckpoints = obj['checkpoints'];
-    if (!Array.isArray(rawCheckpoints)) {
-      return createDefaultRunProgress();
-    }
+    const rawCheckpoints: unknown[] = Array.isArray(obj['checkpoints'])
+      ? (obj['checkpoints'] as unknown[])
+      : [];
+    const rawReached: unknown[] = Array.isArray(obj['reachedWaves'])
+      ? (obj['reachedWaves'] as unknown[])
+      : [];
 
     const byWave = new Map<number, number>();
     for (let i = 0; i < rawCheckpoints.length; i++) {
@@ -124,6 +130,16 @@ export function loadRunProgress(key: string): RunProgress {
         s >= 0
       ) {
         byWave.set(Math.floor(w), Math.floor(s));
+      }
+    }
+
+    for (let i = 0; i < rawReached.length; i++) {
+      const w: unknown = rawReached[i];
+      if (typeof w === 'number' && Number.isFinite(w) && w >= 1) {
+        const fw = Math.floor(w);
+        if (!byWave.has(fw)) {
+          byWave.set(fw, 0);
+        }
       }
     }
 
@@ -149,7 +165,20 @@ export function loadRunProgress(key: string): RunProgress {
         ? obj['pendingMilestoneBreak']
         : false;
 
-    return { activeWave, checkpoints, pendingMilestoneBreak };
+    const rawScore = obj['runScore'];
+    const runScore =
+      typeof rawScore === 'number' && Number.isFinite(rawScore) && rawScore >= 0
+        ? Math.floor(rawScore)
+        : 0;
+    const reachedWaves = checkpoints.map((cp) => cp.wave);
+
+    return {
+      activeWave,
+      checkpoints,
+      reachedWaves,
+      runScore,
+      pendingMilestoneBreak,
+    };
   } catch {
     return createDefaultRunProgress();
   }
@@ -157,6 +186,7 @@ export function loadRunProgress(key: string): RunProgress {
 
 export function saveRunProgress(key: string, progress: RunProgress): void {
   try {
+    progress.reachedWaves = progress.checkpoints.map((cp) => cp.wave);
     safeSetItem(key, JSON.stringify(progress));
   } catch {
     // Ignore serialization errors

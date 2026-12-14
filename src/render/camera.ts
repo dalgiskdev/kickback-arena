@@ -53,6 +53,14 @@ export class ArenaCamera {
     this.reset(0, 0);
   }
 
+  private requiredDistance(aspect: number, fovDeg: number): number {
+    const tanHalf = Math.tan((fovDeg * DEG_TO_RAD) / 2);
+    const half = CFG.arena.circumradius * CFG.camera.framingMarginScale;
+    const byHeight = half / tanHalf;
+    const byWidth = half / (tanHalf * aspect);
+    return Math.max(byHeight, byWidth);
+  }
+
   private updateResponsiveFraming(aspect: number): void {
     const safeAspect = Math.max(aspect, MIN_CLAMPED_ASPECT);
     if (safeAspect < NARROW_ASPECT_THRESHOLD) {
@@ -61,7 +69,12 @@ export class ArenaCamera {
         MAX_DYNAMIC_FOV,
         CFG.camera.fov * Math.pow(ratio, 0.25)
       );
-      this.distanceScale = Math.min(MAX_DISTANCE_SCALE, Math.pow(ratio, 0.45));
+      const refDist = this.requiredDistance(NARROW_ASPECT_THRESHOLD, CFG.camera.fov);
+      const needDist = this.requiredDistance(safeAspect, this.baseFov);
+      this.distanceScale = Math.min(
+        CFG.camera.framingMaxDistanceScale,
+        Math.max(1, needDist / refDist)
+      );
     } else {
       this.baseFov = CFG.camera.fov;
       this.distanceScale = 1;

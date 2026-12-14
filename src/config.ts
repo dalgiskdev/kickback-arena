@@ -142,7 +142,7 @@ export const CFG = {
       spreadDeg: 2.5,
       bulletSpeed: 70,
       life: 1.0,
-      dmg: 8,
+      dmg: 11,
       ammo: 90,
       bulletRadius: 0.1,
       bulletLength: 0.92,

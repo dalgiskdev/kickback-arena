@@ -110,6 +110,7 @@ export class HudController {
 
   private readonly menuModalEl: HTMLDivElement;
   private readonly menuBestEl: HTMLDivElement;
+  private readonly menuRunEl: HTMLDivElement;
   private readonly wavesBtnEl: HTMLButtonElement;
   private readonly wavesBadgeEl: HTMLSpanElement;
   private readonly wavesDrawerEl: HTMLDivElement;
@@ -317,12 +318,11 @@ export class HudController {
     this.menuBestEl = document.createElement('div');
     this.menuBestEl.className = 'hud-sub-prompt';
     this.menuBestEl.textContent = 'BEST SCORE: 0';
+    this.menuRunEl = document.createElement('div');
+    this.menuRunEl.className = 'hud-sub-prompt';
+    this.menuRunEl.style.display = 'none';
     const menuActionRow = document.createElement('div');
-    menuActionRow.style.display = 'flex';
-    menuActionRow.style.alignItems = 'center';
-    menuActionRow.style.justifyContent = 'center';
-    menuActionRow.style.gap = '10px';
-    menuActionRow.style.flexWrap = 'wrap';
+    menuActionRow.className = 'hud-menu-actions';
 
     const startBtn = document.createElement('button');
     startBtn.className = 'hud-action-btn';
@@ -331,12 +331,7 @@ export class HudController {
     menuActionRow.appendChild(startBtn);
 
     this.wavesBtnEl = document.createElement('button');
-    this.wavesBtnEl.className = 'hud-secondary-btn';
-    this.wavesBtnEl.style.display = 'inline-flex';
-    this.wavesBtnEl.style.alignItems = 'center';
-    this.wavesBtnEl.style.gap = '8px';
-    this.wavesBtnEl.style.minHeight = '40px';
-    this.wavesBtnEl.style.padding = '8px 14px';
+    this.wavesBtnEl.className = 'hud-secondary-btn hud-waves-btn';
     const wavesLabel = document.createElement('span');
     wavesLabel.textContent = 'WAVES';
     this.wavesBadgeEl = document.createElement('span');
@@ -361,8 +356,8 @@ export class HudController {
     this.wavesDrawerEl.style.justifyContent = 'center';
     this.wavesDrawerEl.style.gap = '6px';
     this.wavesDrawerEl.style.width = '100%';
-    this.wavesDrawerEl.style.maxWidth = '360px';
-    this.wavesDrawerEl.style.maxHeight = '112px';
+    this.wavesDrawerEl.style.maxWidth = 'min(360px, 92vw)';
+    this.wavesDrawerEl.style.maxHeight = 'min(112px, 24vh)';
     this.wavesDrawerEl.style.overflowY = 'auto';
     this.wavesDrawerEl.style.padding = '8px';
     this.wavesDrawerEl.style.margin = '4px auto 0';
@@ -381,6 +376,7 @@ export class HudController {
     this.menuModalEl.appendChild(menuTagline);
     this.menuModalEl.appendChild(menuControls);
     this.menuModalEl.appendChild(this.menuBestEl);
+    this.menuModalEl.appendChild(this.menuRunEl);
     this.menuModalEl.appendChild(menuActionRow);
     this.menuModalEl.appendChild(this.wavesDrawerEl);
     this.menuModalEl.appendChild(startSub);
@@ -596,6 +592,12 @@ export class HudController {
         y: 0,
       });
     }
+  }
+
+  public setMenuRunScore(score: number): void {
+    const clean = Math.max(0, Math.floor(score));
+    this.menuRunEl.textContent = `CURRENT RUN: ${clean}`;
+    this.menuRunEl.style.display = clean > 0 ? '' : 'none';
   }
 
   public refreshWaveSelector(
