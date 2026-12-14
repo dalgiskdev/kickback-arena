@@ -8,9 +8,31 @@ import { WallSegment } from './physics';
 import { PickupManager } from './pickups';
 import { Player } from './player';
 
+export interface WaveBannerEvent {
+  wave: number;
+  isElite: boolean;
+  sectorSubtitle: string | null;
+}
+
+export interface SectorTransitionEvent {
+  sectorIndex: number;
+  name: string;
+  fogColor: number;
+  wallNeonColor: number;
+  dirLightColor: number;
+  floorTintColor: number;
+  instant: boolean;
+}
+
+interface SpawnQueueEntry {
+  archetype: EnemyArchetype;
+  isElite: boolean;
+}
+
 interface TelegraphSlot {
   active: boolean;
   archetype: EnemyArchetype;
+  isElite: boolean;
   x: number;
   z: number;
   remaining: number;
@@ -48,20 +70,23 @@ function getArchetypeRadius(archetype: EnemyArchetype): number {
 }
 
 export class WaveDirector {
-  public readonly onWaveBanner = new TypedSignal<number>();
+  public readonly onWaveBanner = new TypedSignal<WaveBannerEvent>();
+  public readonly onSectorChanged = new TypedSignal<SectorTransitionEvent>();
   public readonly onWaveCleared = new TypedSignal<number>();
   public readonly onMilestoneBreak = new TypedSignal<number>();
 
   private currentWave = 0;
+  private lastSectorIndex = -1;
   private phase: 'interwave' | 'combat' | 'milestone_wait' = 'interwave';
   private interWaveTimer = 0;
   private cadenceTimer = 0;
+  private activeSpawnCadence: number = CFG.waves.spawnCadence;
   private currentHpScale = 1;
   private currentVmaxScale = 1;
   private pendingGraceTelegraph = 0;
   private activeWaveTelegraphDuration: number = CFG.waves.spawnTelegraph;
 
-  private readonly spawnQueue: EnemyArchetype[] = [];
+  private readonly spawnQueue: SpawnQueueEntry[] = [];
   private readonly telegraphs: TelegraphSlot[] = [];
 
   private readonly walls: readonly WallSegment[];
@@ -126,6 +151,7 @@ export class WaveDirector {
       this.telegraphs.push({
         active: false,
         archetype: 'chaser',
+        isElite: false,
         x: 0,
         z: 0,
         remaining: 0,
@@ -144,8 +170,10 @@ export class WaveDirector {
     this.clearTelegraphs();
     this.spawnQueue.length = 0;
     this.currentWave = 0;
+    this.lastSectorIndex = -1;
     this.pendingGraceTelegraph = 0;
     this.activeWaveTelegraphDuration = CFG.waves.spawnTelegraph;
+    this.activeSpawnCadence = CFG.waves.spawnCadence;
     this.enterInterWave();
   }
 
@@ -195,7 +223,14 @@ export class WaveDirector {
       if (t.remaining <= 0) {
         t.active = false;
         t.group.visible = false;
-        enemies.spawn(t.archetype, t.x, t.z, t.hpScale, t.vmaxScale);
+        enemies.spawn(
+          t.archetype,
+          t.x,
+          t.z,
+          t.hpScale,
+          t.vmaxScale,
+          t.isElite
+        );
       }
     }
 
@@ -212,9 +247,15 @@ export class WaveDirector {
     ) {
       const slot = this.findFreeTelegraph();
       if (slot) {
-        const nextArchetype = this.spawnQueue.pop()!;
-        this.startTelegraph(slot, nextArchetype, player.body.x, player.body.z);
-        this.cadenceTimer = CFG.waves.spawnCadence;
+        const nextEntry = this.spawnQueue.pop()!;
+        this.startTelegraph(
+          slot,
+          nextEntry.archetype,
+          nextEntry.isElite,
+          player.body.x,
+          player.body.z
+        );
+        this.cadenceTimer = this.activeSpawnCadence;
       }
     }
 
@@ -256,7 +297,39 @@ export class WaveDirector {
     this.phase = 'interwave';
     this.interWaveTimer = CFG.waves.interWavePause;
     const upcomingWave = this.currentWave + 1;
-    this.onWaveBanner.emit(upcomingWave);
+    const sectorIdx = Math.floor(
+      (upcomingWave - 1) / CFG.waves.sectorWavesPerSector
+    );
+    const baseSector = CFG.sectors[sectorIdx % CFG.sectors.length]!;
+    const overdriveSteps = Math.max(0, sectorIdx - (CFG.sectors.length - 1));
+    const sectorName =
+      overdriveSteps > 0
+        ? `OVERDRIVE — ${baseSector.name}`
+        : baseSector.name;
+
+    let sectorSubtitle: string | null = null;
+    if (sectorIdx !== this.lastSectorIndex) {
+      const isFirst = this.lastSectorIndex === -1;
+      this.lastSectorIndex = sectorIdx;
+      sectorSubtitle = `SECTOR: ${sectorName}`;
+      this.onSectorChanged.emit({
+        sectorIndex: sectorIdx,
+        name: sectorName,
+        fogColor: baseSector.fogColor,
+        wallNeonColor: baseSector.wallNeonColor,
+        dirLightColor: baseSector.dirLightColor,
+        floorTintColor: baseSector.floorTintColor,
+        instant: isFirst,
+      });
+    }
+
+    const isElite =
+      upcomingWave > 0 && upcomingWave % CFG.waves.eliteWaveInterval === 0;
+    this.onWaveBanner.emit({
+      wave: upcomingWave,
+      isElite,
+      sectorSubtitle,
+    });
     this.audio.waveStart();
   }
 
@@ -275,18 +348,34 @@ export class WaveDirector {
     this.pendingGraceTelegraph = 0;
 
     const n = this.currentWave;
+    const sectorIdx = Math.floor((n - 1) / CFG.waves.sectorWavesPerSector);
+    const baseSector = CFG.sectors[sectorIdx % CFG.sectors.length]!;
+    const overdriveSteps = Math.max(0, sectorIdx - (CFG.sectors.length - 1));
+    const overdriveMult = Math.pow(
+      CFG.waves.overdrivePerSectorMult,
+      overdriveSteps
+    );
+
+    this.activeSpawnCadence = baseSector.spawnCadenceSec;
     this.currentVmaxScale = Math.min(
       CFG.waves.vmaxScaleCap,
-      1 + CFG.waves.vmaxScaleStep * n
+      (1 + CFG.waves.vmaxScaleStep * n) * baseSector.vmaxMult * overdriveMult
     );
     this.currentHpScale = Math.min(
       CFG.waves.hpScaleCap,
-      1 + CFG.waves.hpScaleStep * (n - 1)
+      (1 + CFG.waves.hpScaleStep * (n - 1)) * baseSector.hpMult * overdriveMult
     );
 
     this.buildWaveQueue(n);
-    mines.spawnForWave(n, player.body.x, player.body.z);
+    mines.spawnForWave(n, player.body.x, player.body.z, baseSector.extraMines);
     pickups.onWaveStarted(n, player.body.x, player.body.z);
+  }
+
+  public getActiveSniperTelegraphSec(): number {
+    const n = Math.max(1, this.currentWave);
+    const sectorIdx = Math.floor((n - 1) / CFG.waves.sectorWavesPerSector);
+    const baseSector = CFG.sectors[sectorIdx % CFG.sectors.length]!;
+    return baseSector.sniperTelegraphSec;
   }
 
   private buildWaveQueue(wave: number): void {
@@ -297,12 +386,13 @@ export class WaveDirector {
     const sniperUnlocked = wave >= CFG.waves.sniperUnlockWave;
     const bruiserUnlocked = wave >= CFG.waves.bruiserUnlockWave;
 
+    const rawList: EnemyArchetype[] = [];
     if (bruiserUnlocked && budget >= costs.bruiser) {
-      this.spawnQueue.push('bruiser');
+      rawList.push('bruiser');
       budget -= costs.bruiser;
     }
     if (sniperUnlocked && budget >= costs.sniper) {
-      this.spawnQueue.push('sniper');
+      rawList.push('sniper');
       budget -= costs.sniper;
     }
 
@@ -323,8 +413,21 @@ export class WaveDirector {
       }
 
       const pick = candidates[Math.floor(Math.random() * candidates.length)]!;
-      this.spawnQueue.push(pick);
+      rawList.push(pick);
       budget -= costs[pick];
+    }
+
+    const isEliteWave =
+      wave > 0 && wave % CFG.waves.eliteWaveInterval === 0;
+    const eliteQuota = isEliteWave
+      ? Math.max(1, Math.floor(rawList.length * CFG.waves.eliteFraction))
+      : 0;
+
+    for (let i = 0; i < rawList.length; i++) {
+      this.spawnQueue.push({
+        archetype: rawList[i]!,
+        isElite: i < eliteQuota,
+      });
     }
 
     for (let i = this.spawnQueue.length - 1; i > 0; i--) {
@@ -338,6 +441,7 @@ export class WaveDirector {
   private startTelegraph(
     slot: TelegraphSlot,
     archetype: EnemyArchetype,
+    isElite: boolean,
     playerX: number,
     playerZ: number
   ): void {
@@ -375,10 +479,11 @@ export class WaveDirector {
       break;
     }
 
-    const color = getArchetypeColor(archetype);
+    const color = isElite ? 0xffd24d : getArchetypeColor(archetype);
     const telegraphDur = this.activeWaveTelegraphDuration;
     slot.active = true;
     slot.archetype = archetype;
+    slot.isElite = isElite;
     slot.x = chosenX;
     slot.z = chosenZ;
     slot.duration = telegraphDur;

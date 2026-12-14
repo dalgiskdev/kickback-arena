@@ -171,6 +171,25 @@ export class Player {
     this.chargeOrbMesh.visible = false;
   }
 
+  public applyChassisColors(colorHex: number, emissiveHex: number): void {
+    this.materials.playerBody.color.setHex(colorHex);
+    this.materials.playerBody.emissive.setHex(emissiveHex);
+  }
+
+  public revive(hpFraction: number, invulnDuration: number): void {
+    this.hp = Math.max(1, Math.round(this.maxHp * hpFraction));
+    this.alive = true;
+    this.body.active = true;
+    this.body.vx = 0;
+    this.body.vz = 0;
+    this.body.prevX = this.body.x;
+    this.body.prevZ = this.body.z;
+    this.invulnTimer = invulnDuration;
+    this.timeSinceDamaged = 0;
+    this.rootGroup.visible = true;
+    this.capsuleMesh.material = this.materials.playerBody;
+  }
+
   public heal(amount: number): number {
     if (!this.alive) {
       return 0;

@@ -117,12 +117,19 @@ export class MineManager {
     }
   }
 
-  public spawnForWave(waveNumber: number, playerX: number, playerZ: number): void {
+  public spawnForWave(
+    waveNumber: number,
+    playerX: number,
+    playerZ: number,
+    extraMines = 0
+  ): void {
     this.clearAll();
 
     const count = Math.min(
       this.slots.length,
-      CFG.mines.basePerWave + Math.floor(waveNumber / CFG.mines.waveDivisor)
+      CFG.mines.basePerWave +
+        Math.floor(waveNumber / CFG.mines.waveDivisor) +
+        extraMines
     );
 
     const minPlayerDistSq = CFG.mines.minPlayerDist * CFG.mines.minPlayerDist;

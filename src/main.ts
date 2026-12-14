@@ -3,6 +3,7 @@ import { SynthAudio } from './audio/synth';
 import { HybridInputProvider, InputProvider } from './core/input';
 import { FixedLoop } from './core/loop';
 import { loadNumber, safeSetItem } from './core/storage';
+import { CosmeticsManager } from './game/cosmetics';
 import { EnemyManager } from './game/enemies';
 import { MineManager } from './game/mines';
 import { EffectsManager } from './game/particles';
@@ -56,7 +57,11 @@ function bootstrap(): void {
   let autoPaused = false;
   let isRestarting = false;
   let isAdBreak = false;
+  let postAdCountdownTimer = 0;
+  let reviveUsedThisRun = false;
+  let reviveFailedOnGameOver = false;
 
+  const cosmetics = new CosmeticsManager();
   const effects = new EffectsManager(arena.scene, arena.materials);
   const bulletPool = new BulletPool(arena.scene, arena.materials);
   const weapons = new WeaponSystem(bulletPool);
@@ -75,7 +80,7 @@ function bootstrap(): void {
     physics.walls,
     (startX, startZ, endX, endZ, halfWidth, dmg) => {
       if (enemiesRef) {
-        enemiesRef.applyRailgunHitscan(
+        const beamKills = enemiesRef.applyRailgunHitscan(
           startX,
           startZ,
           endX,
@@ -84,6 +89,7 @@ function bootstrap(): void {
           dmg,
           player
         );
+        cosmetics.recordRailgunBeamKills(beamKills);
       }
     }
   );
@@ -115,6 +121,14 @@ function bootstrap(): void {
     effects,
     audio
   );
+
+  const applyActiveCosmetics = (): void => {
+    const chassis = cosmetics.getActiveChassis();
+    player.applyChassisColors(chassis.colorHex, chassis.emissiveHex);
+    const trail = cosmetics.getActiveTrail();
+    effects.setTrailPalette(trail.skidHex, trail.sprayHex);
+  };
+  applyActiveCosmetics();
 
   const waves = new WaveDirector(arena.scene, physics.walls, audio);
   const input: InputProvider = new HybridInputProvider(arena.renderer.domElement);
@@ -165,6 +179,8 @@ function bootstrap(): void {
     dyingTimer = 0;
     gameOverGraceTimer = 0;
     fireReleasedInGameOver = false;
+    postAdCountdownTimer = 0;
+    reviveFailedOnGameOver = false;
     loop.resetAccumulator();
   };
 
@@ -172,8 +188,10 @@ function bootstrap(): void {
     audio.unlock();
     manualPaused = false;
     autoPaused = false;
+    reviveUsedThisRun = false;
     syncLoopPause();
     resetArenaEntities();
+    cosmetics.startNewRun();
     gameState = 'PLAYING';
     waves.startFromWaveOne();
     poki.gameplayStart();
@@ -200,6 +218,10 @@ function bootstrap(): void {
       input.clearAll();
       loop.resetAccumulator();
       resetArenaEntities();
+      reviveUsedThisRun = false;
+      cosmetics.startNewRun();
+      postAdCountdownTimer = CFG.sdk.postAdCountdownDuration;
+      loop.setExternalTimeScale(CFG.sdk.postAdSlowMoScale);
       manualPaused = false;
       autoPaused = document.hidden;
       isRestarting = false;
@@ -209,6 +231,70 @@ function bootstrap(): void {
       if (!autoPaused) {
         poki.gameplayStart();
       }
+    }
+  };
+
+  const attemptRewardedRevive = async (): Promise<void> => {
+    if (
+      gameState !== 'GAME_OVER' ||
+      reviveUsedThisRun ||
+      isAdBreak ||
+      isRestarting
+    ) {
+      return;
+    }
+    isAdBreak = true;
+    manualPaused = false;
+    autoPaused = false;
+    syncLoopPause();
+    audio.setSkid(0);
+    audio.setAdMuted(true);
+
+    let rewarded = false;
+    try {
+      rewarded = await poki.rewardedBreak(() => {
+        audio.setAdMuted(true);
+      });
+    } finally {
+      audio.setAdMuted(false);
+      input.clearAll();
+      loop.resetAccumulator();
+      isAdBreak = false;
+      autoPaused = document.hidden;
+      syncLoopPause();
+    }
+
+    if (!rewarded) {
+      reviveFailedOnGameOver = true;
+      return;
+    }
+
+    reviveUsedThisRun = true;
+    reviveFailedOnGameOver = false;
+    player.revive(CFG.revive.hpFraction, CFG.revive.invulnDuration);
+    enemies.applyReviveShockwave(
+      player.body.x,
+      player.body.z,
+      CFG.revive.shockRadius,
+      CFG.revive.shockImpulse
+    );
+    effects.spawnShockwave(
+      player.body.x,
+      player.body.z,
+      CFG.revive.shockRadius,
+      0xffffff
+    );
+    effects.spawnMuzzleFlash(
+      player.body.x,
+      1.0,
+      player.body.z,
+      0xffffff,
+      3.0
+    );
+    audio.explosion();
+    gameState = 'PLAYING';
+    if (!autoPaused) {
+      poki.gameplayStart();
     }
   };
 
@@ -261,28 +347,48 @@ function bootstrap(): void {
     }
   };
 
-  const hud = new HudController(hudRoot, {
-    onStartClicked: () => {
-      if (gameState === 'MENU' && !isRestarting) {
-        audio.uiClick();
-        startFreshRun();
-      }
+  const hud = new HudController(
+    hudRoot,
+    {
+      onStartClicked: () => {
+        if (gameState === 'MENU' && !isRestarting && !isAdBreak) {
+          audio.uiClick();
+          startFreshRun();
+        }
+      },
+      onRestartClicked: () => {
+        if (
+          gameState === 'GAME_OVER' &&
+          (gameOverGraceTimer > 0 || !fireReleasedInGameOver)
+        ) {
+          return;
+        }
+        handleRestartTrigger();
+      },
+      onReviveClicked: () => {
+        void attemptRewardedRevive();
+      },
+      onMuteClicked: () => {
+        toggleUserMute();
+      },
+      onPauseClicked: () => {
+        togglePause();
+      },
+      onCosmeticSelected: (category, id) => {
+        if (cosmetics.select(category, id)) {
+          audio.uiClick();
+          applyActiveCosmetics();
+          hud.refreshCosmetics(cosmetics);
+        }
+      },
     },
-    onRestartClicked: () => {
-      if (
-        gameState === 'GAME_OVER' &&
-        (gameOverGraceTimer > 0 || !fireReleasedInGameOver)
-      ) {
-        return;
-      }
-      handleRestartTrigger();
-    },
-    onMuteClicked: () => {
-      toggleUserMute();
-    },
-    onPauseClicked: () => {
-      togglePause();
-    },
+    cosmetics
+  );
+
+  cosmetics.onUnlocked.on((ev) => {
+    hud.enqueueUnlockToast(ev.label);
+    hud.refreshCosmetics(cosmetics);
+    audio.pickup();
   });
 
   input.onUserGesture(() => {
@@ -389,24 +495,67 @@ function bootstrap(): void {
   });
 
   enemies.onEnemyKilled.on((ev) => {
+    cosmetics.recordKill();
     scoring.registerKill(ev.baseScore, ev.x, ev.z);
   });
 
   scoring.onScorePopup.on((ev) => {
+    audio.killChime(ev.chain);
+    cosmetics.recordChain(ev.chain);
     const text =
       ev.multiplier > 1 ? `+${ev.points} x${ev.multiplier}` : `+${ev.points}`;
     const color = ev.multiplier > 1 ? '#ffd166' : '#e6f9ff';
     hud.spawnWorldPopup(text, ev.worldX, ev.worldZ, arenaCamera.camera, color);
   });
 
-  waves.onWaveBanner.on((waveNum) => {
+  scoring.onMultiKill.on((ev) => {
+    loop.triggerHitStop(CFG.combo.multiKillHitStopSec);
+    arenaCamera.triggerDirectionalPunch(
+      ev.avgX - player.body.x,
+      ev.avgZ - player.body.z,
+      CFG.combo.cameraPunchOffset,
+      CFG.combo.cameraPunchDuration
+    );
+    hud.spawnWorldPopup(
+      ev.label,
+      ev.avgX,
+      ev.avgZ,
+      arenaCamera.camera,
+      '#ff4df0'
+    );
+  });
+
+  waves.onSectorChanged.on((ev) => {
+    arena.setSectorPalette(
+      ev.fogColor,
+      ev.wallNeonColor,
+      ev.dirLightColor,
+      ev.floorTintColor,
+      ev.instant
+    );
+    enemies.setSniperTelegraphDuration(waves.getActiveSniperTelegraphSec());
+  });
+
+  waves.onWaveBanner.on((ev) => {
     if (gameState === 'PLAYING') {
-      hud.showWaveBanner(`WAVE ${waveNum}`);
+      cosmetics.recordWaveReached(ev.wave);
+      enemies.setSniperTelegraphDuration(waves.getActiveSniperTelegraphSec());
+      const title = ev.isElite ? `ELITE WAVE ${ev.wave}` : `WAVE ${ev.wave}`;
+      hud.showWaveBanner(title, ev.isElite, ev.sectorSubtitle);
     }
   });
 
   waves.onWaveCleared.on((waveNum) => {
     scoring.registerWaveClear(waveNum);
+    effects.spawnWaveClearCelebration(player.body.x, player.body.z);
+    audio.waveClear();
+    hud.spawnWorldPopup(
+      `+${CFG.combo.waveClearBonus} WAVE CLEAR`,
+      player.body.x,
+      player.body.z,
+      arenaCamera.camera,
+      '#35f0d0'
+    );
     hud.showToast(
       `WAVE ${waveNum} CLEAR +${CFG.combo.waveClearBonus}!`,
       '#35f0d0'
@@ -487,6 +636,9 @@ function bootstrap(): void {
     muted: audio.isMuted(),
     paused: false,
     restartReady: true,
+    reviveAvailable: false,
+    countdownDigit: 0,
+    crosshairStyle: cosmetics.getActiveCrosshair().id,
   };
 
   const loop = new FixedLoop(arena.renderer, {
@@ -571,7 +723,19 @@ function bootstrap(): void {
         }
       }
 
+      arena.updatePalette(frameDt);
       input.updateAim(arenaCamera.camera);
+
+      if (
+        gameState === 'PLAYING' &&
+        !loop.isPaused() &&
+        postAdCountdownTimer > 0
+      ) {
+        postAdCountdownTimer = Math.max(0, postAdCountdownTimer - frameDt);
+        loop.setExternalTimeScale(
+          postAdCountdownTimer > 0 ? CFG.sdk.postAdSlowMoScale : 1
+        );
+      }
 
       if (gameState === 'BOOT' || gameState === 'MENU') {
         menuClock += frameDt;
@@ -661,6 +825,15 @@ function bootstrap(): void {
       hudStateScratch.restartReady =
         gameState !== 'GAME_OVER' ||
         (gameOverGraceTimer <= 0 && fireReleasedInGameOver);
+      hudStateScratch.reviveAvailable =
+        gameState === 'GAME_OVER' &&
+        !reviveUsedThisRun &&
+        !reviveFailedOnGameOver;
+      hudStateScratch.countdownDigit =
+        gameState === 'PLAYING' && postAdCountdownTimer > 0
+          ? Math.ceil(postAdCountdownTimer)
+          : 0;
+      hudStateScratch.crosshairStyle = cosmetics.getActiveCrosshair().id;
       hud.update(hudStateScratch);
 
       arena.renderer.render(arena.scene, arenaCamera.camera);

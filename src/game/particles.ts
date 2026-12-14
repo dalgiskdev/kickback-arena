@@ -80,6 +80,7 @@ export class EffectsManager {
   private readonly skidColorAttr: THREE.BufferAttribute;
   private readonly skidSlots: SkidSlot[] = [];
   private readonly skidBaseColor = new THREE.Color(CFG.art.skidMarkColor);
+  private driftSprayColorHex: number = CFG.art.iceChipColor;
   private skidCursor = 0;
 
   private readonly flashes: MuzzleFlashSlot[] = [];
@@ -263,6 +264,34 @@ export class EffectsManager {
     }
   }
 
+  public setTrailPalette(skidHex: number, sprayHex: number): void {
+    this.skidBaseColor.setHex(skidHex);
+    this.driftSprayColorHex = sprayHex;
+  }
+
+  public spawnWaveClearCelebration(x: number, z: number): void {
+    const count = CFG.combo.waveClearSparkleCount;
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * TWO_PI + randRange(-0.08, 0.08);
+      const speed = randRange(5.5, 13.5);
+      const up = randRange(3.5, 9.5);
+      const life = randRange(0.45, 0.85);
+      const size = randRange(0.12, 0.24);
+      const color = i % 2 === 0 ? CFG.art.playerColor : CFG.art.iceChipColor;
+      this.allocateParticle(
+        x,
+        0.55,
+        z,
+        Math.cos(angle) * speed,
+        up,
+        Math.sin(angle) * speed,
+        life,
+        size,
+        color
+      );
+    }
+  }
+
   public clearAll(): void {
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i]!;
@@ -331,7 +360,7 @@ export class EffectsManager {
         Math.sin(angle) * speed,
         life,
         size,
-        CFG.art.iceChipColor
+        this.driftSprayColorHex
       );
     }
   }
@@ -360,7 +389,7 @@ export class EffectsManager {
         Math.sin(angle) * launch,
         life,
         size,
-        CFG.art.iceChipColor
+        this.driftSprayColorHex
       );
     }
   }

@@ -4,6 +4,7 @@ export interface PokiSDKApi {
   gameplayStart(): void;
   gameplayStop(): void;
   commercialBreak(onAdStart?: () => void): Promise<void>;
+  rewardedBreak(onAdStart?: () => void): Promise<boolean>;
   setDebug?(debug: boolean): void;
 }
 
@@ -131,11 +132,36 @@ export async function commercialBreak(onAdStart?: () => void): Promise<void> {
   }
 }
 
+export async function rewardedBreak(
+  onAdStart?: () => void
+): Promise<boolean> {
+  const sdk = getSdk();
+  if (sdk === undefined) {
+    console.info('[Poki mock] rewardedBreak');
+    return false;
+  }
+
+  try {
+    const rewarded = await sdk.rewardedBreak(() => {
+      try {
+        onAdStart?.();
+      } catch (e) {
+        console.warn(e);
+      }
+    });
+    return rewarded === true;
+  } catch (err) {
+    console.warn('[Poki] rewardedBreak() failed or rejected', err);
+    return false;
+  }
+}
+
 export const poki = {
   init,
   gameLoadingFinished,
   gameplayStart,
   gameplayStop,
   commercialBreak,
+  rewardedBreak,
   isGameplayActive,
 };

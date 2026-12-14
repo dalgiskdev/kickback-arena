@@ -156,7 +156,7 @@ export class SynthAudio {
         Math.random() * (cfg.shotgunRateMax - cfg.shotgunRateMin);
 
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(cfg.shotgunGain, ctx.currentTime);
+      gain.gain.setValueAtTime(cfg.shotgunSampleGain, ctx.currentTime);
       src.connect(gain);
       gain.connect(this.masterGain);
       src.start(ctx.currentTime);
@@ -235,7 +235,7 @@ export class SynthAudio {
         Math.random() * (cfg.minigunRateMax - cfg.minigunRateMin);
 
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(cfg.minigunGain, ctx.currentTime);
+      gain.gain.setValueAtTime(cfg.minigunSampleGain, ctx.currentTime);
       src.connect(gain);
       gain.connect(this.masterGain);
 
@@ -515,6 +515,43 @@ export class SynthAudio {
       cfg.noteDuration,
       cfg.gain
     );
+  }
+
+  public killChime(chain: number): void {
+    if (this.adMuted) {
+      return;
+    }
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain) {
+      return;
+    }
+    const cfg = CFG.audio.killChime;
+    const semitones = Math.min(Math.max(0, chain), CFG.combo.chimeMaxSemitones);
+    const freq = cfg.baseFreq * Math.pow(2, semitones / 12);
+    this.playToneNote(ctx, 'triangle', freq, ctx.currentTime, cfg.duration, cfg.gain);
+  }
+
+  public waveClear(): void {
+    if (this.adMuted) {
+      return;
+    }
+    const ctx = this.ensureActive();
+    if (!ctx || !this.masterGain) {
+      return;
+    }
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.waveClear;
+    for (let i = 0; i < cfg.notes.length; i++) {
+      const freq = cfg.notes[i]!;
+      this.playToneNote(
+        ctx,
+        'triangle',
+        freq,
+        now + i * cfg.stepDelay,
+        cfg.noteDuration,
+        cfg.gain
+      );
+    }
   }
 
   public gameOver(): void {

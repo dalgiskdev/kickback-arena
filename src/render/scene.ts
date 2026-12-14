@@ -43,6 +43,14 @@ export interface ArenaScene {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   materials: SharedMaterials;
+  setSectorPalette: (
+    fogHex: number,
+    wallNeonHex: number,
+    dirLightHex: number,
+    floorTintHex: number,
+    instant?: boolean
+  ) => void;
+  updatePalette: (frameDt: number) => void;
   dispose: () => void;
 }
 
@@ -137,6 +145,77 @@ export function createArenaScene(
   };
   window.addEventListener('resize', handleResize);
 
+  const curFog = new THREE.Color(CFG.art.bgColor);
+  const startFog = curFog.clone();
+  const targetFog = curFog.clone();
+
+  const curNeon = new THREE.Color(CFG.art.wallNeonColor);
+  const startNeon = curNeon.clone();
+  const targetNeon = curNeon.clone();
+
+  const curDir = new THREE.Color(CFG.art.dirLightColor);
+  const startDir = curDir.clone();
+  const targetDir = curDir.clone();
+
+  const curFloor = new THREE.Color(0xffffff);
+  const startFloor = curFloor.clone();
+  const targetFloor = curFloor.clone();
+
+  let paletteLerpTimer = 0;
+
+  const applyColorsNow = (): void => {
+    bgColor.copy(curFog);
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.color.copy(curFog);
+    }
+    materials.wallNeon.color.copy(curNeon);
+    materials.wallNeon.emissive.copy(curNeon);
+    dirLight.color.copy(curDir);
+    iceMaterial.color.copy(curFloor);
+  };
+
+  const setSectorPalette = (
+    fogHex: number,
+    wallNeonHex: number,
+    dirLightHex: number,
+    floorTintHex: number,
+    instant = false
+  ): void => {
+    targetFog.setHex(fogHex);
+    targetNeon.setHex(wallNeonHex);
+    targetDir.setHex(dirLightHex);
+    targetFloor.setHex(floorTintHex);
+
+    if (instant) {
+      curFog.copy(targetFog);
+      curNeon.copy(targetNeon);
+      curDir.copy(targetDir);
+      curFloor.copy(targetFloor);
+      paletteLerpTimer = 0;
+      applyColorsNow();
+      return;
+    }
+
+    startFog.copy(curFog);
+    startNeon.copy(curNeon);
+    startDir.copy(curDir);
+    startFloor.copy(curFloor);
+    paletteLerpTimer = CFG.waves.sectorLerpDuration;
+  };
+
+  const updatePalette = (frameDt: number): void => {
+    if (paletteLerpTimer <= 0) {
+      return;
+    }
+    paletteLerpTimer = Math.max(0, paletteLerpTimer - frameDt);
+    const t = 1 - paletteLerpTimer / CFG.waves.sectorLerpDuration;
+    curFog.copy(startFog).lerp(targetFog, t);
+    curNeon.copy(startNeon).lerp(targetNeon, t);
+    curDir.copy(startDir).lerp(targetDir, t);
+    curFloor.copy(startFloor).lerp(targetFloor, t);
+    applyColorsNow();
+  };
+
   const dispose = (): void => {
     window.removeEventListener('resize', handleResize);
     renderer.dispose();
@@ -146,6 +225,8 @@ export function createArenaScene(
     renderer,
     scene,
     materials,
+    setSectorPalette,
+    updatePalette,
     dispose,
   };
 }

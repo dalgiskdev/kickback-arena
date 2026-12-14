@@ -19,6 +19,7 @@ export class FixedLoop {
   private hitStopRemaining = 0;
   private slowMoRemaining = 0;
   private slowMoScale = 1;
+  private externalTimeScale = 1;
 
   private readonly handleVisibilityChange = (): void => {
     this.hidden = document.hidden;
@@ -65,10 +66,18 @@ export class FixedLoop {
     this.hitStopRemaining = 0;
     this.slowMoRemaining = 0;
     this.slowMoScale = 1;
+    this.externalTimeScale = 1;
+  }
+
+  public setExternalTimeScale(scale: number): void {
+    this.externalTimeScale = Math.max(0.01, Math.min(1, scale));
   }
 
   public triggerHitStop(durationSec: number): void {
-    this.hitStopRemaining = Math.max(this.hitStopRemaining, durationSec);
+    this.hitStopRemaining = Math.min(
+      CFG.combo.maxHitStopStackSec,
+      this.hitStopRemaining + durationSec
+    );
   }
 
   public triggerSlowMo(durationSec: number, timescale: number): void {
@@ -100,14 +109,14 @@ export class FixedLoop {
     this.lastTimestampMs = timestampMs;
     const frameDt = Math.min(Math.max(rawDt, 0), CFG.sim.maxFrameDelta);
 
-    let timeScale = 1;
+    let timeScale = this.externalTimeScale;
     if (!this.paused) {
       if (this.hitStopRemaining > 0) {
         this.hitStopRemaining = Math.max(0, this.hitStopRemaining - frameDt);
-        timeScale = CFG.juice.hitStopTimescale;
+        timeScale = Math.min(timeScale, CFG.juice.hitStopTimescale);
       } else if (this.slowMoRemaining > 0) {
         this.slowMoRemaining = Math.max(0, this.slowMoRemaining - frameDt);
-        timeScale = this.slowMoScale;
+        timeScale = Math.min(timeScale, this.slowMoScale);
       }
 
       this.accumulator += frameDt * timeScale;

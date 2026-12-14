@@ -63,6 +63,7 @@ export abstract class Enemy {
   public readonly bodyY: number;
 
   public active = false;
+  public isElite = false;
   public hp = 1;
   public maxHp = 1;
   public scaledVmax = 1;
@@ -71,6 +72,7 @@ export abstract class Enemy {
   protected hitFlashTimer = 0;
   protected readonly primaryMesh: THREE.Mesh;
   protected readonly baseMaterial: THREE.Material;
+  protected readonly eliteMaterial: THREE.Material;
   protected readonly flashMaterial: THREE.Material;
 
   protected constructor(
@@ -96,6 +98,7 @@ export abstract class Enemy {
     this.bodyY = bodyY;
     this.primaryMesh = primaryMesh;
     this.baseMaterial = baseMaterial;
+    this.eliteMaterial = materials.enemyElite;
     this.flashMaterial = materials.hitFlash;
 
     this.body = physics.createBody({
@@ -124,17 +127,31 @@ export abstract class Enemy {
     x: number,
     z: number,
     hpScale: number,
-    vmaxScale: number
+    vmaxScale: number,
+    isElite = false
   ): void {
     physics.teleportBody(this.body, x, z);
     this.body.active = true;
     this.active = true;
+    this.isElite = isElite;
     this.contactCooldown = 0;
     this.hitFlashTimer = 0;
-    this.primaryMesh.material = this.baseMaterial;
+    this.primaryMesh.material = isElite ? this.eliteMaterial : this.baseMaterial;
+    const scale = isElite ? CFG.waves.eliteScale : 1;
+    this.rootGroup.scale.set(scale, scale, scale);
     this.rootGroup.position.set(x, 0, z);
     this.rootGroup.visible = true;
-    this.onSpawn(hpScale, vmaxScale);
+    const effHpScale = isElite ? hpScale * CFG.waves.eliteHpMult : hpScale;
+    const effVmaxScale = isElite
+      ? vmaxScale * CFG.waves.eliteVmaxMult
+      : vmaxScale;
+    this.onSpawn(effHpScale, effVmaxScale);
+  }
+
+  public getEffectiveScore(): number {
+    return this.isElite
+      ? this.baseScore * CFG.waves.eliteScoreMult
+      : this.baseScore;
   }
 
   public deactivate(): void {
@@ -161,7 +178,9 @@ export abstract class Enemy {
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer = Math.max(0, this.hitFlashTimer - ctx.dt);
       if (this.hitFlashTimer <= 0) {
-        this.primaryMesh.material = this.baseMaterial;
+        this.primaryMesh.material = this.isElite
+          ? this.eliteMaterial
+          : this.baseMaterial;
       }
     }
 
@@ -264,6 +283,7 @@ export class SniperEnemy extends Enemy {
   private aimDirX = 0;
   private aimDirZ = 1;
   private strafeSign = 1;
+  private telegraphDuration: number = CFG.enemies.sniper.laserTelegraph;
 
   private readonly laserMesh: THREE.Mesh;
   private readonly laserRayScratch: WallRayHit = {
@@ -372,7 +392,7 @@ export class SniperEnemy extends Enemy {
         this.fireCooldownTimer <= -SNIPER_STALL_OVERTIME
       ) {
         this.state = 'telegraph';
-        this.stateTimer = cfg.laserTelegraph;
+        this.stateTimer = this.telegraphDuration;
         this.aimDirX = dirX;
         this.aimDirZ = dirZ;
       }
@@ -442,7 +462,8 @@ export class SniperEnemy extends Enemy {
       const midX = (interpX + endX) * HALF;
       const midZ = (interpZ + endZ) * HALF;
 
-      const urgency = 1 - Math.max(0, this.stateTimer / cfg.laserTelegraph);
+      const urgency =
+        1 - Math.max(0, this.stateTimer / Math.max(CFG.physics.epsilon, this.telegraphDuration));
       const width =
         cfg.laserWidth + (cfg.laserLockWidth - cfg.laserWidth) * urgency * urgency;
 
@@ -459,6 +480,10 @@ export class SniperEnemy extends Enemy {
 
   public setWallsRef(walls: readonly WallSegment[]): void {
     this.wallsRef = walls;
+  }
+
+  public setTelegraphDuration(sec: number): void {
+    this.telegraphDuration = sec;
   }
 }
 
@@ -574,9 +599,11 @@ export class EnemyManager {
   private readonly aiCtxScratch: EnemyAIContext;
 
   private readonly physics: PhysicsWorld;
+  private readonly materials: SharedMaterials;
   private readonly effects: EffectsManager;
   private readonly audio: SynthAudio;
   private readonly camera: ArenaCamera;
+  private eliteClock = 0;
 
   public constructor(
     physics: PhysicsWorld,
@@ -589,6 +616,7 @@ export class EnemyManager {
     bullets: BulletPool
   ) {
     this.physics = physics;
+    this.materials = materials;
     this.effects = effects;
     this.audio = audio;
     this.camera = camera;
@@ -648,12 +676,46 @@ export class EnemyManager {
     return this.allEnemies;
   }
 
+  public setSniperTelegraphDuration(sec: number): void {
+    for (let i = 0; i < this.sniperPool.length; i++) {
+      this.sniperPool[i]!.setTelegraphDuration(sec);
+    }
+  }
+
+  public applyReviveShockwave(
+    centerX: number,
+    centerZ: number,
+    radius: number,
+    impulse: number
+  ): void {
+    for (let i = 0; i < this.allEnemies.length; i++) {
+      const e = this.allEnemies[i]!;
+      if (!e.active) {
+        continue;
+      }
+      const dx = e.body.x - centerX;
+      const dz = e.body.z - centerZ;
+      const reach = radius + e.body.radius;
+      const distSq = dx * dx + dz * dz;
+      if (distSq > reach * reach) {
+        continue;
+      }
+      const dist = Math.sqrt(distSq);
+      const nx = dist > CFG.physics.epsilon ? dx / dist : 1;
+      const nz = dist > CFG.physics.epsilon ? dz / dist : 0;
+      e.body.vx += nx * impulse * e.body.invMass;
+      e.body.vz += nz * impulse * e.body.invMass;
+      e.triggerHitFlash();
+    }
+  }
+
   public spawn(
     archetype: EnemyArchetype,
     x: number,
     z: number,
     hpScale: number,
-    vmaxScale: number
+    vmaxScale: number,
+    isElite = false
   ): Enemy | null {
     const pool =
       archetype === 'chaser'
@@ -665,7 +727,7 @@ export class EnemyManager {
     for (let i = 0; i < pool.length; i++) {
       const candidate = pool[i]!;
       if (!candidate.active) {
-        candidate.spawn(this.physics, x, z, hpScale, vmaxScale);
+        candidate.spawn(this.physics, x, z, hpScale, vmaxScale, isElite);
         return candidate;
       }
     }
@@ -816,6 +878,8 @@ export class EnemyManager {
   }
 
   public renderUpdate(alpha: number, frameDt: number): void {
+    this.eliteClock += frameDt;
+    this.materials.updateElitePulse(this.eliteClock);
     for (let i = 0; i < this.allEnemies.length; i++) {
       const e = this.allEnemies[i]!;
       if (e.active) {
@@ -916,7 +980,7 @@ export class EnemyManager {
     const ex = enemy.body.x;
     const ez = enemy.body.z;
     const isBruiser = enemy.archetype === 'bruiser';
-    const score = enemy.baseScore;
+    const score = enemy.getEffectiveScore();
     const color = enemy.burstColorHex;
     const y = enemy.bodyY;
 

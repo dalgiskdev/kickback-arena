@@ -73,6 +73,7 @@ export class SharedMaterials {
   public readonly sniperLaser: THREE.MeshBasicMaterial;
   public readonly enemyBruiser: THREE.MeshStandardMaterial;
   public readonly enemyBruiserCore: THREE.MeshBasicMaterial;
+  public readonly enemyElite: THREE.MeshStandardMaterial;
   public readonly hitFlash: THREE.MeshBasicMaterial;
 
   public readonly mineBody: THREE.MeshStandardMaterial;
@@ -205,6 +206,14 @@ export class SharedMaterials {
       color: CFG.art.enemyBruiserCoreColor,
     });
 
+    this.enemyElite = new THREE.MeshStandardMaterial({
+      color: 0xffd24d,
+      emissive: 0xffa814,
+      emissiveIntensity: 1.0,
+      roughness: 0.22,
+      metalness: 0.35,
+    });
+
     this.hitFlash = new THREE.MeshBasicMaterial({
       color: CFG.art.hitFlashColor,
     });
@@ -254,6 +263,14 @@ export class SharedMaterials {
       roughness: 0.2,
       metalness: 0.2,
     });
+  }
+
+  public updateElitePulse(elapsedSec: number): void {
+    const wave =
+      0.5 + 0.5 * Math.sin(elapsedSec * CFG.waves.elitePulseHz * TWO_PI);
+    this.enemyElite.emissiveIntensity =
+      CFG.waves.eliteEmissiveMin +
+      (CFG.waves.eliteEmissiveMax - CFG.waves.eliteEmissiveMin) * wave;
   }
 
   public createBlobShadowMesh(entityRadius: number): THREE.Mesh {

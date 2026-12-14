@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CFG } from '../config';
 import { detectTouchDevice } from '../core/input';
+import { CosmeticCategory, CosmeticsManager } from '../game/cosmetics';
 import { Weapon, WeaponId } from '../game/weapons';
 
 export type GameLifecycleState =
@@ -22,8 +23,10 @@ interface FloatingTextSlot {
 export interface HudCallbacks {
   onStartClicked: () => void;
   onRestartClicked: () => void;
+  onReviveClicked: () => void;
   onMuteClicked: () => void;
   onPauseClicked: () => void;
+  onCosmeticSelected: (category: CosmeticCategory, id: string) => void;
 }
 
 export interface HudRenderState {
@@ -47,6 +50,23 @@ export interface HudRenderState {
   muted: boolean;
   paused: boolean;
   restartReady: boolean;
+  reviveAvailable: boolean;
+  countdownDigit: number;
+  crosshairStyle: string;
+}
+
+interface UnlockToastItem {
+  el: HTMLDivElement;
+  remaining: number;
+}
+
+interface SwatchRef {
+  category: CosmeticCategory;
+  id: string;
+  label: string;
+  requirement: string;
+  css: string;
+  btn: HTMLButtonElement;
 }
 
 function makeUnfocusableButton(
@@ -75,7 +95,15 @@ export class HudController {
   private readonly crosshairEl: HTMLDivElement;
   private readonly hintEl: HTMLDivElement;
   private readonly waveBannerEl: HTMLDivElement;
+  private readonly waveBannerTitleEl: HTMLDivElement;
+  private readonly waveBannerSubEl: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
+  private readonly countdownEl: HTMLDivElement;
+  private readonly countdownNumEl: HTMLDivElement;
+  private readonly unlockStackEl: HTMLDivElement;
+  private readonly activeUnlockToasts: UnlockToastItem[] = [];
+  private readonly queuedUnlockLabels: string[] = [];
+  private readonly swatches: SwatchRef[] = [];
 
   private readonly menuModalEl: HTMLDivElement;
   private readonly menuBestEl: HTMLDivElement;
@@ -87,6 +115,7 @@ export class HudController {
   private readonly goBestValEl: HTMLDivElement;
   private readonly goWaveValEl: HTMLDivElement;
   private readonly restartBtnEl: HTMLButtonElement;
+  private readonly reviveBtnEl: HTMLButtonElement;
 
   private readonly hpTextEl: HTMLSpanElement;
   private readonly hpFillEl: HTMLDivElement;
@@ -114,6 +143,9 @@ export class HudController {
   private lastMutedState = false;
   private lastPausedState = false;
   private lastRestartReady = true;
+  private lastReviveAvailable = false;
+  private lastCountdownDigit = 0;
+  private lastCrosshairStyle = 'circle';
   private lastCooldownState = false;
   private lastCrosshairHidden = false;
   private lastWeaponId: WeaponId = 'shotgun';
@@ -127,7 +159,11 @@ export class HudController {
   private lastMultiplier = 1;
   private hintHidden = false;
 
-  public constructor(root: HTMLElement, callbacks: HudCallbacks) {
+  public constructor(
+    root: HTMLElement,
+    callbacks: HudCallbacks,
+    cosmetics: CosmeticsManager
+  ) {
     this.isTouchDevice = detectTouchDevice();
     this.topbarEl = document.createElement('div');
     this.topbarEl.className = 'hud-topbar dimmed';
@@ -221,11 +257,32 @@ export class HudController {
 
     this.waveBannerEl = document.createElement('div');
     this.waveBannerEl.className = 'hud-wave-banner';
+    this.waveBannerTitleEl = document.createElement('div');
+    this.waveBannerSubEl = document.createElement('div');
+    this.waveBannerSubEl.className = 'hud-wave-banner-sub';
+    this.waveBannerEl.appendChild(this.waveBannerTitleEl);
+    this.waveBannerEl.appendChild(this.waveBannerSubEl);
     root.appendChild(this.waveBannerEl);
 
     this.toastEl = document.createElement('div');
     this.toastEl.className = 'hud-toast';
     root.appendChild(this.toastEl);
+
+    this.countdownEl = document.createElement('div');
+    this.countdownEl.className = 'hud-countdown';
+    this.countdownNumEl = document.createElement('div');
+    this.countdownNumEl.className = 'hud-countdown-num';
+    this.countdownNumEl.textContent = '3';
+    const countdownSub = document.createElement('div');
+    countdownSub.className = 'hud-countdown-sub';
+    countdownSub.textContent = 'GET READY';
+    this.countdownEl.appendChild(this.countdownNumEl);
+    this.countdownEl.appendChild(countdownSub);
+    root.appendChild(this.countdownEl);
+
+    this.unlockStackEl = document.createElement('div');
+    this.unlockStackEl.className = 'hud-unlock-stack';
+    root.appendChild(this.unlockStackEl);
 
     this.hintEl = document.createElement('div');
     this.hintEl.className = 'hud-hint hidden';
@@ -267,7 +324,62 @@ export class HudController {
     this.menuModalEl.appendChild(this.menuBestEl);
     this.menuModalEl.appendChild(startBtn);
     this.menuModalEl.appendChild(startSub);
+
+    const cosmeticsStrip = document.createElement('div');
+    cosmeticsStrip.className = 'hud-cosmetics-strip';
+
+    const addSwatchRow = (
+      rowTitle: string,
+      category: CosmeticCategory,
+      items: readonly { id: string; label: string; css: string; requirement: string }[],
+      showTextLabel: boolean
+    ): void => {
+      const row = document.createElement('div');
+      row.className = 'hud-cosmetic-row';
+      const lbl = document.createElement('div');
+      lbl.className = 'hud-cosmetic-label';
+      lbl.textContent = rowTitle;
+      const list = document.createElement('div');
+      list.className = 'hud-cosmetic-swatches';
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]!;
+        const btn = document.createElement('button');
+        btn.className = 'hud-swatch-btn';
+        if (showTextLabel) {
+          btn.textContent = item.label;
+        } else {
+          const dot = document.createElement('span');
+          dot.className = 'hud-swatch-dot';
+          dot.style.backgroundColor = item.css;
+          btn.appendChild(dot);
+        }
+        makeUnfocusableButton(btn, () => {
+          callbacks.onCosmeticSelected(category, item.id);
+        });
+        list.appendChild(btn);
+        this.swatches.push({
+          category,
+          id: item.id,
+          label: item.label,
+          requirement: item.requirement,
+          css: item.css,
+          btn,
+        });
+      }
+
+      row.appendChild(lbl);
+      row.appendChild(list);
+      cosmeticsStrip.appendChild(row);
+    };
+
+    addSwatchRow('CHASSIS', 'chassis', CFG.cosmetics.chassis, false);
+    addSwatchRow('TRAIL', 'trail', CFG.cosmetics.trails, true);
+    addSwatchRow('SIGHT', 'crosshair', CFG.cosmetics.crosshairs, true);
+
+    this.menuModalEl.appendChild(cosmeticsStrip);
     root.appendChild(this.menuModalEl);
+    this.refreshCosmetics(cosmetics);
 
     // PAUSE MODAL
     this.pauseModalEl = document.createElement('div');
@@ -331,10 +443,31 @@ export class HudController {
     statsGrid.appendChild(bestBox);
     statsGrid.appendChild(waveBox);
 
+    const goActions = document.createElement('div');
+    goActions.className = 'hud-go-actions';
+
     this.restartBtnEl = document.createElement('button');
     this.restartBtnEl.className = 'hud-action-btn';
     this.restartBtnEl.textContent = 'RESTART';
     makeUnfocusableButton(this.restartBtnEl, () => callbacks.onRestartClicked());
+    goActions.appendChild(this.restartBtnEl);
+
+    this.reviveBtnEl = document.createElement('button');
+    this.reviveBtnEl.className = 'hud-revive-btn hidden';
+    const reviveMain = document.createElement('span');
+    reviveMain.className = 'hud-revive-main';
+    reviveMain.innerHTML =
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+      '<rect x="2" y="4" width="20" height="16" rx="3.5" stroke="#ffffff" stroke-width="2"/>' +
+      '<polygon points="10,8.5 16.5,12 10,15.5" fill="#ffffff"/>' +
+      '</svg><span>REVIVE</span>';
+    const reviveSub = document.createElement('span');
+    reviveSub.className = 'hud-revive-sub';
+    reviveSub.textContent = 'watch a short ad';
+    this.reviveBtnEl.appendChild(reviveMain);
+    this.reviveBtnEl.appendChild(reviveSub);
+    makeUnfocusableButton(this.reviveBtnEl, () => callbacks.onReviveClicked());
+    goActions.appendChild(this.reviveBtnEl);
 
     const goSub = document.createElement('div');
     goSub.className = 'hud-sub-prompt';
@@ -342,7 +475,7 @@ export class HudController {
 
     this.gameOverModalEl.appendChild(goTitle);
     this.gameOverModalEl.appendChild(statsGrid);
-    this.gameOverModalEl.appendChild(this.restartBtnEl);
+    this.gameOverModalEl.appendChild(goActions);
     this.gameOverModalEl.appendChild(goSub);
     root.appendChild(this.gameOverModalEl);
 
@@ -377,8 +510,51 @@ export class HudController {
     }
   }
 
-  public showWaveBanner(text: string): void {
-    this.waveBannerEl.textContent = text;
+  public refreshCosmetics(cosmetics: CosmeticsManager): void {
+    const sel = cosmetics.getSelection();
+    for (let i = 0; i < this.swatches.length; i++) {
+      const s = this.swatches[i]!;
+      const unlocked = cosmetics.isUnlocked(s.id);
+      const selected =
+        (s.category === 'chassis' && sel.chassis === s.id) ||
+        (s.category === 'trail' && sel.trail === s.id) ||
+        (s.category === 'crosshair' && sel.crosshair === s.id);
+
+      s.btn.classList.toggle('locked', !unlocked);
+      s.btn.classList.toggle('selected', unlocked && selected);
+      s.btn.title = unlocked ? s.label : `${s.label} — ${s.requirement}`;
+
+      if (s.category === 'chassis') {
+        s.btn.textContent = '';
+        const dot = document.createElement('span');
+        dot.className = 'hud-swatch-dot';
+        dot.style.backgroundColor = s.css;
+        s.btn.appendChild(dot);
+        if (!unlocked) {
+          const lock = document.createElement('span');
+          lock.textContent = '🔒';
+          s.btn.appendChild(lock);
+        }
+      } else {
+        s.btn.textContent = unlocked ? s.label : `🔒 ${s.label}`;
+      }
+    }
+  }
+
+  public enqueueUnlockToast(label: string): void {
+    this.queuedUnlockLabels.push(`UNLOCKED: ${label} ✦`);
+    this.flushUnlockQueue();
+  }
+
+  public showWaveBanner(
+    text: string,
+    isElite = false,
+    subtitle: string | null = null
+  ): void {
+    this.waveBannerTitleEl.textContent = text;
+    this.waveBannerSubEl.textContent = subtitle ?? '';
+    this.waveBannerSubEl.style.display = subtitle ? 'block' : 'none';
+    this.waveBannerEl.classList.toggle('elite', isElite);
     this.waveBannerEl.classList.add('visible');
     this.waveBannerTimer = CFG.waves.bannerShowDuration;
   }
@@ -514,7 +690,17 @@ export class HudController {
       this.comboBoxEl.classList.toggle('visible', showCombo);
       if (showCombo) {
         this.comboTextEl.textContent = `x${s.multiplier} COMBO (${s.chain} CHAIN)`;
-        if (s.multiplier > this.lastMultiplier) {
+        this.comboBoxEl.classList.toggle('tier-white', s.multiplier === 2);
+        this.comboBoxEl.classList.toggle(
+          'tier-cyan',
+          s.multiplier >= 3 && s.multiplier <= 4
+        );
+        this.comboBoxEl.classList.toggle(
+          'tier-orange',
+          s.multiplier >= 5 && s.multiplier <= 7
+        );
+        this.comboBoxEl.classList.toggle('tier-magenta', s.multiplier >= 8);
+        if (s.multiplier > this.lastMultiplier || s.chain >= 2) {
           this.comboBoxEl.classList.remove('pop');
           void this.comboBoxEl.offsetWidth;
           this.comboBoxEl.classList.add('pop');
@@ -561,6 +747,28 @@ export class HudController {
       this.restartBtnEl.classList.toggle('disabled', !s.restartReady);
     }
 
+    if (s.reviveAvailable !== this.lastReviveAvailable) {
+      this.lastReviveAvailable = s.reviveAvailable;
+      this.reviveBtnEl.classList.toggle('hidden', !s.reviveAvailable);
+    }
+
+    if (s.countdownDigit !== this.lastCountdownDigit) {
+      this.lastCountdownDigit = s.countdownDigit;
+      const showCountdown = s.countdownDigit > 0;
+      this.countdownEl.classList.toggle('visible', showCountdown);
+      if (showCountdown) {
+        this.countdownNumEl.textContent = `${s.countdownDigit}`;
+      }
+    }
+
+    if (s.crosshairStyle !== this.lastCrosshairStyle) {
+      this.lastCrosshairStyle = s.crosshairStyle;
+      this.crosshairEl.classList.toggle(
+        'style-cross',
+        s.crosshairStyle === 'cross'
+      );
+    }
+
     if (s.gameState !== this.lastGameState) {
       this.lastGameState = s.gameState;
       this.menuModalEl.classList.toggle('visible', s.gameState === 'MENU');
@@ -593,6 +801,18 @@ export class HudController {
       }
     }
 
+    for (let i = this.activeUnlockToasts.length - 1; i >= 0; i--) {
+      const item = this.activeUnlockToasts[i]!;
+      item.remaining -= s.frameDt;
+      if (item.remaining <= 0) {
+        item.el.remove();
+        this.activeUnlockToasts.splice(i, 1);
+      }
+    }
+    if (this.queuedUnlockLabels.length > 0) {
+      this.flushUnlockQueue();
+    }
+
     for (let i = 0; i < this.floatingPool.length; i++) {
       const slot = this.floatingPool[i]!;
       if (!slot.active) {
@@ -608,6 +828,23 @@ export class HudController {
         slot.el.style.opacity = opacity.toFixed(2);
         slot.el.style.transform = `translate3d(${slot.x}px, ${slot.y}px, 0)`;
       }
+    }
+  }
+
+  private flushUnlockQueue(): void {
+    while (
+      this.activeUnlockToasts.length < CFG.cosmetics.maxVisibleUnlockToasts &&
+      this.queuedUnlockLabels.length > 0
+    ) {
+      const text = this.queuedUnlockLabels.shift()!;
+      const el = document.createElement('div');
+      el.className = 'hud-unlock-toast';
+      el.textContent = text;
+      this.unlockStackEl.appendChild(el);
+      this.activeUnlockToasts.push({
+        el,
+        remaining: CFG.cosmetics.unlockToastDuration,
+      });
     }
   }
 }

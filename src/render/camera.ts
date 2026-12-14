@@ -27,6 +27,11 @@ export class ArenaCamera {
   private shakeClock = 0;
   private fovKickTimer = 0;
   private fovKickPeak = 0;
+  private punchDirX = 0;
+  private punchDirZ = 0;
+  private punchTimer = 0;
+  private punchDuration = 0.12;
+  private punchMagnitude = 0;
 
   private readonly velLook = new THREE.Vector2();
   private readonly aimLook = new THREE.Vector2();
@@ -68,6 +73,23 @@ export class ArenaCamera {
   public triggerFovKick(deg: number, duration: number): void {
     this.fovKickPeak = deg;
     this.fovKickTimer = duration;
+  }
+
+  public triggerDirectionalPunch(
+    dirX: number,
+    dirZ: number,
+    magnitude: number,
+    duration: number
+  ): void {
+    const len = Math.hypot(dirX, dirZ);
+    if (len <= CFG.physics.epsilon) {
+      return;
+    }
+    this.punchDirX = dirX / len;
+    this.punchDirZ = dirZ / len;
+    this.punchMagnitude = magnitude;
+    this.punchDuration = Math.max(CFG.physics.epsilon, duration);
+    this.punchTimer = this.punchDuration;
   }
 
   public update(
@@ -128,14 +150,24 @@ export class ArenaCamera {
       this.camera.updateProjectionMatrix();
     }
 
+    let punchX = 0;
+    let punchZ = 0;
+    if (this.punchTimer > 0) {
+      this.punchTimer = Math.max(0, this.punchTimer - frameDt);
+      const t = this.punchTimer / this.punchDuration;
+      const spring = Math.sin(t * Math.PI);
+      punchX = this.punchDirX * this.punchMagnitude * spring;
+      punchZ = this.punchDirZ * this.punchMagnitude * spring;
+    }
+
     this.camera.position.set(
-      this.focusX + CFG.camera.offsetX + shakeX,
+      this.focusX + CFG.camera.offsetX + shakeX + punchX,
       CFG.camera.offsetY + shakeY,
-      this.focusZ + CFG.camera.offsetZ + shakeZ
+      this.focusZ + CFG.camera.offsetZ + shakeZ + punchZ
     );
 
-    const lookX = interpPlayerX + (this.focusX - interpPlayerX) + shakeX;
-    const lookZ = interpPlayerZ + (this.focusZ - interpPlayerZ) + shakeZ;
+    const lookX = interpPlayerX + (this.focusX - interpPlayerX) + shakeX + punchX;
+    const lookZ = interpPlayerZ + (this.focusZ - interpPlayerZ) + shakeZ + punchZ;
     this.camera.lookAt(lookX, 0, lookZ);
     if (shakeRoll !== 0) {
       this.camera.rotateZ(shakeRoll);

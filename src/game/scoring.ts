@@ -3,9 +3,17 @@ import { TypedSignal } from '../core/events';
 
 export interface ScorePopupEvent {
   points: number;
+  chain: number;
   multiplier: number;
   worldX: number;
   worldZ: number;
+}
+
+export interface MultiKillEvent {
+  count: number;
+  label: string;
+  avgX: number;
+  avgZ: number;
 }
 
 export interface WaveBonusEvent {
@@ -22,6 +30,7 @@ export interface ScoreSnapshot {
 
 export class ScoringSystem {
   public readonly onScorePopup = new TypedSignal<ScorePopupEvent>();
+  public readonly onMultiKill = new TypedSignal<MultiKillEvent>();
   public readonly onWaveBonus = new TypedSignal<WaveBonusEvent>();
   public readonly onChanged = new TypedSignal<ScoreSnapshot>();
 
@@ -30,11 +39,23 @@ export class ScoringSystem {
   private multiplier = 1;
   private comboTimer = 0;
 
+  private multiKillCount = 0;
+  private multiKillTimer = 0;
+  private multiKillSumX = 0;
+  private multiKillSumZ = 0;
+
   private readonly popupScratch: ScorePopupEvent = {
     points: 0,
+    chain: 0,
     multiplier: 1,
     worldX: 0,
     worldZ: 0,
+  };
+  private readonly multiKillScratch: MultiKillEvent = {
+    count: 0,
+    label: 'DOUBLE!',
+    avgX: 0,
+    avgZ: 0,
   };
   private readonly bonusScratch: WaveBonusEvent = {
     wave: 1,
@@ -52,6 +73,10 @@ export class ScoringSystem {
     this.chain = 0;
     this.multiplier = 1;
     this.comboTimer = 0;
+    this.multiKillCount = 0;
+    this.multiKillTimer = 0;
+    this.multiKillSumX = 0;
+    this.multiKillSumZ = 0;
     this.emitSnapshot();
   }
 
@@ -83,10 +108,36 @@ export class ScoringSystem {
     this.score += points;
 
     this.popupScratch.points = points;
+    this.popupScratch.chain = this.chain;
     this.popupScratch.multiplier = this.multiplier;
     this.popupScratch.worldX = worldX;
     this.popupScratch.worldZ = worldZ;
     this.onScorePopup.emit(this.popupScratch);
+
+    if (this.multiKillTimer > 0) {
+      this.multiKillCount += 1;
+      this.multiKillSumX += worldX;
+      this.multiKillSumZ += worldZ;
+    } else {
+      this.multiKillCount = 1;
+      this.multiKillSumX = worldX;
+      this.multiKillSumZ = worldZ;
+    }
+    this.multiKillTimer = CFG.combo.multiKillWindow;
+
+    if (this.multiKillCount >= 2) {
+      this.multiKillScratch.count = this.multiKillCount;
+      this.multiKillScratch.label =
+        this.multiKillCount === 2
+          ? 'DOUBLE!'
+          : this.multiKillCount === 3
+            ? 'TRIPLE!'
+            : 'RAMPAGE!';
+      this.multiKillScratch.avgX = this.multiKillSumX / this.multiKillCount;
+      this.multiKillScratch.avgZ = this.multiKillSumZ / this.multiKillCount;
+      this.onMultiKill.emit(this.multiKillScratch);
+    }
+
     this.emitSnapshot();
   }
 
@@ -113,6 +164,12 @@ export class ScoringSystem {
   }
 
   public fixedUpdate(dt: number): void {
+    if (this.multiKillTimer > 0) {
+      this.multiKillTimer = Math.max(0, this.multiKillTimer - dt);
+      if (this.multiKillTimer <= 0) {
+        this.multiKillCount = 0;
+      }
+    }
     if (this.comboTimer > 0) {
       this.comboTimer = Math.max(0, this.comboTimer - dt);
       if (this.comboTimer <= 0) {
