@@ -364,11 +364,19 @@ function bootstrap(): void {
 
     if (!rewarded) {
       reviveFailedOnGameOver = true;
+      gameOverGraceTimer = 0.5;
+      fireReleasedInGameOver = false;
+      hud.hideReviveButton();
       return;
     }
 
     reviveUsedThisRun = true;
     reviveFailedOnGameOver = false;
+    dyingTimer = 0;
+    gameOverGraceTimer = 0;
+    fireReleasedInGameOver = false;
+    postAdCountdownTimer = 0;
+    loop.setExternalTimeScale(1);
     player.revive(CFG.revive.hpFraction, CFG.revive.invulnDuration);
     enemies.applyReviveShockwave(
       player.body.x,
@@ -391,6 +399,7 @@ function bootstrap(): void {
     );
     audio.explosion();
     gameState = 'PLAYING';
+    hud.transitionToPlayingFromRevive();
     runProgress.runScore = Math.floor(getRunScore());
     runProgress.activeWave = Math.max(1, waves.getCurrentWave());
     selectedStartWave = runProgress.activeWave;
@@ -516,6 +525,9 @@ function bootstrap(): void {
         if (isAdBreak || isRestarting) {
           return;
         }
+        if (gameState === 'GAME_OVER' && gameOverGraceTimer > 0) {
+          return;
+        }
         audio.uiClick();
         goToMenu();
       },
@@ -590,6 +602,21 @@ function bootstrap(): void {
 
   window.addEventListener('focus', () => {
     handleAutoPauseExit();
+  });
+
+  window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (
+      e.code === 'Space' &&
+      !e.repeat &&
+      gameState === 'GAME_OVER' &&
+      !isAdBreak &&
+      !isRestarting &&
+      gameOverGraceTimer <= 0 &&
+      fireReleasedInGameOver
+    ) {
+      e.preventDefault();
+      void restartAfterDeath();
+    }
   });
 
   scoring.onChanged.on((snap) => {
@@ -883,13 +910,7 @@ function bootstrap(): void {
             fireReleasedInGameOver = true;
           }
 
-          if (actions.restart) {
-            void restartAfterDeath();
-          } else if (
-            actions.confirmPressed &&
-            gameOverGraceTimer <= 0 &&
-            fireReleasedInGameOver
-          ) {
+          if (actions.restart && gameOverGraceTimer <= 0) {
             void restartAfterDeath();
           }
         }

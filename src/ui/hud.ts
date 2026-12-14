@@ -81,8 +81,13 @@ function makeUnfocusableButton(
   btn.setAttribute('tabindex', '-1');
   btn.addEventListener('mousedown', (e) => {
     e.preventDefault();
+    e.stopPropagation();
   });
-  btn.addEventListener('click', () => {
+  btn.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+  });
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
     btn.blur();
     onClick();
   });
@@ -555,7 +560,10 @@ export class HudController {
 
     const goSub = document.createElement('div');
     goSub.className = 'hud-sub-prompt';
-    goSub.textContent = 'CLICK, SPACE OR R FOR INSTANT RESTART';
+    goSub.textContent = 'PRESS SPACE OR R TO RESTART';
+    if (this.isTouchDevice) {
+      goSub.style.display = 'none';
+    }
 
     this.gameOverModalEl.appendChild(goTitle);
     this.gameOverModalEl.appendChild(statsGrid);
@@ -749,6 +757,25 @@ export class HudController {
       f.active = false;
       f.el.style.display = 'none';
     }
+  }
+
+  public hideReviveButton(): void {
+    this.lastReviveAvailable = false;
+    this.reviveBtnEl.classList.add('hidden');
+  }
+
+  public transitionToPlayingFromRevive(): void {
+    this.lastGameState = 'PLAYING';
+    this.lastReviveAvailable = false;
+    this.reviveBtnEl.classList.add('hidden');
+    this.gameOverModalEl.classList.remove('visible');
+    this.menuModalEl.classList.remove('visible');
+    this.pauseModalEl.classList.remove('visible');
+    this.topbarEl.classList.remove('dimmed');
+    const hideCrosshair = this.isTouchDevice;
+    this.lastCrosshairHidden = hideCrosshair;
+    this.crosshairEl.classList.toggle('hidden', hideCrosshair);
+    document.body.classList.toggle('ui-cursor', hideCrosshair);
   }
 
   public update(s: HudRenderState): void {
