@@ -57,7 +57,6 @@ function bootstrap(): void {
   let runProgress: RunProgress = loadRunProgress(CFG.storage.runKey);
   let selectedStartWave = runProgress.activeWave;
   let runScoreOffset = 0;
-  let preDeathProgress: RunProgress | null = null;
   let lastRunSaveMs = 0;
   let gameState: GameLifecycleState = 'BOOT';
   let firstFrameRendered = false;
@@ -296,6 +295,11 @@ function bootstrap(): void {
       return;
     }
     isRestarting = true;
+    clearRunProgress(CFG.storage.runKey);
+    runProgress = createDefaultRunProgress();
+    selectedStartWave = 1;
+    hud.setMenuRunScore(0);
+    hud.refreshWaveSelector(runProgress.checkpoints, selectedStartWave);
     manualPaused = false;
     autoPaused = false;
     syncLoopPause();
@@ -387,11 +391,10 @@ function bootstrap(): void {
     );
     audio.explosion();
     gameState = 'PLAYING';
-    if (preDeathProgress) {
-      runProgress = preDeathProgress;
-      preDeathProgress = null;
-    }
-    upsertRunCheckpoint(waves.getCurrentWave(), getRunScore(), false);
+    runProgress.runScore = Math.floor(getRunScore());
+    runProgress.activeWave = Math.max(1, waves.getCurrentWave());
+    selectedStartWave = runProgress.activeWave;
+    saveRunProgress(CFG.storage.runKey, runProgress);
     if (!autoPaused) {
       poki.gameplayStart();
     }
@@ -440,7 +443,6 @@ function bootstrap(): void {
     if (gameState === 'PLAYING' && player.alive) {
       saveRunProgress(CFG.storage.runKey, runProgress);
     }
-    preDeathProgress = null;
     manualPaused = false;
     autoPaused = false;
     reviveUsedThisRun = false;
@@ -632,11 +634,10 @@ function bootstrap(): void {
         saveBestScore(bestScore);
       }
       runProgress.runScore = Math.floor(getRunScore());
-      preDeathProgress = runProgress;
-      clearRunProgress(CFG.storage.runKey);
-      runProgress = createDefaultRunProgress();
-      selectedStartWave = 1;
-      hud.setMenuRunScore(0);
+      runProgress.activeWave = Math.max(1, waves.getCurrentWave());
+      selectedStartWave = runProgress.activeWave;
+      saveRunProgress(CFG.storage.runKey, runProgress);
+      hud.setMenuRunScore(runProgress.runScore);
       hud.refreshWaveSelector(runProgress.checkpoints, selectedStartWave);
       poki.gameplayStop();
       effects.spawnExplosion(player.body.x, player.body.z, 3.8);
