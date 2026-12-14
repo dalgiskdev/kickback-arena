@@ -17,11 +17,22 @@ export interface InputActions {
   confirmPressed: boolean;
 }
 
+export function detectTouchDevice(): boolean {
+  try {
+    return (
+      'ontouchstart' in window ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export interface InputProvider {
   updateAim(camera: THREE.Camera): void;
   getState(): Readonly<InputState>;
   consumeActions(): Readonly<InputActions>;
-  clearHeldState(): void;
+  clearAll(): void;
   onUserGesture(callback: () => void): void;
   dispose(): void;
 }
@@ -116,7 +127,7 @@ export class DesktopInputProvider implements InputProvider {
     return this.actionsScratch;
   }
 
-  public clearHeldState(): void {
+  public clearAll(): void {
     this.lmbDown = false;
     this.spaceDown = false;
     this.state.fireHeld = false;
@@ -234,7 +245,16 @@ export class DesktopInputProvider implements InputProvider {
   };
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
+    if (
+      e.code === 'ArrowUp' ||
+      e.code === 'ArrowDown' ||
+      e.code === 'ArrowLeft' ||
+      e.code === 'ArrowRight'
+    ) {
+      e.preventDefault();
+    }
     if (e.code === 'Space') {
+      e.preventDefault();
       this.spaceDown = false;
       this.syncFireHeld();
     }
@@ -316,7 +336,7 @@ export class TouchInputProvider implements InputProvider {
     return this.actionsScratch;
   }
 
-  public clearHeldState(): void {
+  public clearAll(): void {
     this.state.fireHeld = false;
     this.pendingConfirm = false;
   }
@@ -456,9 +476,9 @@ export class HybridInputProvider implements InputProvider {
     return this.mergedActions;
   }
 
-  public clearHeldState(): void {
-    this.desktop.clearHeldState();
-    this.touch.clearHeldState();
+  public clearAll(): void {
+    this.desktop.clearAll();
+    this.touch.clearAll();
     this.mergedState.fireHeld = false;
   }
 

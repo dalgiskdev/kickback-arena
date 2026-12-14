@@ -55,6 +55,7 @@ function bootstrap(): void {
   let manualPaused = false;
   let autoPaused = false;
   let isRestarting = false;
+  let isAdBreak = false;
 
   const effects = new EffectsManager(arena.scene, arena.materials);
   const bulletPool = new BulletPool(arena.scene, arena.materials);
@@ -119,11 +120,11 @@ function bootstrap(): void {
   const input: InputProvider = new HybridInputProvider(arena.renderer.domElement);
 
   const syncLoopPause = (): void => {
-    loop.setPaused(manualPaused || autoPaused || isRestarting);
+    loop.setPaused(manualPaused || autoPaused || isRestarting || isAdBreak);
   };
 
   const toggleUserMute = (): void => {
-    if (isRestarting || audio.isAdMuted()) {
+    if (isRestarting || isAdBreak || audio.isAdMuted()) {
       return;
     }
     const nowMuted = audio.toggleMuted();
@@ -133,7 +134,7 @@ function bootstrap(): void {
   };
 
   const togglePause = (): void => {
-    if (gameState !== 'PLAYING' || isRestarting || audio.isAdMuted()) {
+    if (gameState !== 'PLAYING' || isRestarting || isAdBreak || audio.isAdMuted()) {
       return;
     }
     if (manualPaused || autoPaused) {
@@ -179,7 +180,7 @@ function bootstrap(): void {
   };
 
   const restartAfterDeath = async (): Promise<void> => {
-    if (isRestarting) {
+    if (isRestarting || isAdBreak) {
       return;
     }
     isRestarting = true;
@@ -196,7 +197,7 @@ function bootstrap(): void {
       });
     } finally {
       audio.setAdMuted(false);
-      input.clearHeldState();
+      input.clearAll();
       loop.resetAccumulator();
       resetArenaEntities();
       manualPaused = false;
@@ -211,8 +212,41 @@ function bootstrap(): void {
     }
   };
 
+  const runMilestoneAdBreak = async (): Promise<void> => {
+    if (isAdBreak || isRestarting) {
+      return;
+    }
+    isAdBreak = true;
+    manualPaused = false;
+    autoPaused = false;
+    syncLoopPause();
+    audio.setSkid(0);
+    poki.gameplayStop();
+    audio.setAdMuted(true);
+
+    try {
+      await poki.commercialBreak(() => {
+        audio.setAdMuted(true);
+      });
+    } finally {
+      audio.setAdMuted(false);
+      input.clearAll();
+      loop.resetAccumulator();
+      manualPaused = false;
+      autoPaused = document.hidden;
+      isAdBreak = false;
+      syncLoopPause();
+      if (gameState === 'PLAYING') {
+        waves.resumeAfterMilestoneBreak();
+        if (!autoPaused) {
+          poki.gameplayStart();
+        }
+      }
+    }
+  };
+
   const handleRestartTrigger = (): void => {
-    if (isRestarting) {
+    if (isRestarting || isAdBreak) {
       return;
     }
     if (gameState === 'GAME_OVER' || gameState === 'DYING') {
@@ -256,7 +290,7 @@ function bootstrap(): void {
   });
 
   const handleAutoPauseEnter = (): void => {
-    if (isRestarting || audio.isAdMuted()) {
+    if (isRestarting || isAdBreak || audio.isAdMuted()) {
       return;
     }
     audio.setSkid(0);
@@ -268,7 +302,7 @@ function bootstrap(): void {
   };
 
   const handleAutoPauseExit = (): void => {
-    if (isRestarting || audio.isAdMuted() || document.hidden) {
+    if (isRestarting || isAdBreak || audio.isAdMuted() || document.hidden) {
       return;
     }
     if (autoPaused) {
@@ -379,6 +413,10 @@ function bootstrap(): void {
     );
   });
 
+  waves.onMilestoneBreak.on(() => {
+    void runMilestoneAdBreak();
+  });
+
   pickups.onCollected.on((ev) => {
     const colorCss =
       ev.type === 'minigun'
@@ -453,7 +491,11 @@ function bootstrap(): void {
 
   const loop = new FixedLoop(arena.renderer, {
     fixedUpdate: (dt: number) => {
-      if (isRestarting || (gameState !== 'PLAYING' && gameState !== 'DYING')) {
+      if (
+        isRestarting ||
+        isAdBreak ||
+        (gameState !== 'PLAYING' && gameState !== 'DYING')
+      ) {
         return;
       }
 
@@ -484,7 +526,7 @@ function bootstrap(): void {
       const actions = input.consumeActions();
       const inputState = input.getState();
 
-      if (!isRestarting) {
+      if (!isRestarting && !isAdBreak) {
         if (actions.toggleMute) {
           toggleUserMute();
         }
@@ -581,14 +623,18 @@ function bootstrap(): void {
           loop.isPaused() ||
           gameState !== 'PLAYING' ||
           isRestarting ||
+          isAdBreak ||
           audio.isAdMuted()
         ) {
           audio.setSkid(0);
         } else {
           const slipSpeed = player.getSpeed();
+          const slipNorm = Math.min(
+            1,
+            Math.max(0, slipSpeed / CFG.audio.skid.slipSpeedRef)
+          );
           const skidIntensity =
-            Math.min(1, Math.max(0, slipSpeed / CFG.audio.skid.slipSpeedRef)) *
-            CFG.audio.skid.maxGain;
+            Math.pow(slipNorm, CFG.audio.skid.curve) * CFG.audio.skid.maxGain;
           audio.setSkid(skidIntensity);
         }
       }

@@ -365,12 +365,10 @@ export class MinigunWeapon implements Weapon {
   public readonly maxAmmo = CFG.weapons.minigun.ammo;
   public readonly recoilImpulse = CFG.weapons.minigun.recoilImpulse;
 
-  private spinTimer = 0;
   private shotCooldown = 0;
 
   public reset(): void {
     this.ammo = CFG.weapons.minigun.ammo;
-    this.spinTimer = 0;
     this.shotCooldown = 0;
   }
 
@@ -383,12 +381,6 @@ export class MinigunWeapon implements Weapon {
   }
 
   public update(dt: number, ctx: WeaponFireContext): number {
-    if (ctx.fireHeld) {
-      this.spinTimer = Math.min(CFG.weapons.minigun.spinup, this.spinTimer + dt);
-    } else {
-      this.spinTimer = Math.max(0, this.spinTimer - dt * 2);
-    }
-
     if (this.shotCooldown > 0) {
       this.shotCooldown -= dt;
       if (!ctx.fireHeld && this.shotCooldown < 0) {
@@ -400,7 +392,7 @@ export class MinigunWeapon implements Weapon {
 
   public tryFire(ctx: WeaponFireContext): number {
     const cfg = CFG.weapons.minigun;
-    if (this.ammo <= 0 || this.spinTimer < cfg.spinup) {
+    if (this.ammo <= 0) {
       return 0;
     }
 

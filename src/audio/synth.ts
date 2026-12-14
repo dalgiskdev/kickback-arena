@@ -27,6 +27,11 @@ export class SynthAudio {
   private hasUserGesture = false;
   private minigunToggle = false;
 
+  private shotgunBuffer: AudioBuffer | null = null;
+  private minigunBuffer: AudioBuffer | null = null;
+  private samplesLoadStarted = false;
+  private readonly activeMinigunSources: AudioBufferSourceNode[] = [];
+
   public constructor() {
     this.userMuted = loadBool(CFG.storage.mutedKey, false);
   }
@@ -134,11 +139,31 @@ export class SynthAudio {
   }
 
   public shotgun(): void {
-    if (this.adMuted) {
+    if (this.adMuted || this.userMuted) {
       return;
     }
     const ctx = this.ensureActive();
-    if (!ctx || !this.masterGain || !this.noiseBuffer) {
+    if (!ctx || !this.masterGain) {
+      return;
+    }
+
+    if (this.shotgunBuffer) {
+      const cfg = CFG.audio.samples;
+      const src = ctx.createBufferSource();
+      src.buffer = this.shotgunBuffer;
+      src.playbackRate.value =
+        cfg.shotgunRateMin +
+        Math.random() * (cfg.shotgunRateMax - cfg.shotgunRateMin);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(cfg.shotgunGain, ctx.currentTime);
+      src.connect(gain);
+      gain.connect(this.masterGain);
+      src.start(ctx.currentTime);
+      return;
+    }
+
+    if (!this.noiseBuffer) {
       return;
     }
 
@@ -182,11 +207,51 @@ export class SynthAudio {
   }
 
   public minigun(): void {
-    if (this.adMuted) {
+    if (this.adMuted || this.userMuted) {
       return;
     }
     const ctx = this.ensureActive();
-    if (!ctx || !this.masterGain || !this.noiseBuffer) {
+    if (!ctx || !this.masterGain) {
+      return;
+    }
+
+    if (this.minigunBuffer) {
+      const cfg = CFG.audio.samples;
+      while (this.activeMinigunSources.length >= cfg.maxConcurrentMinigun) {
+        const oldest = this.activeMinigunSources.shift();
+        if (oldest) {
+          try {
+            oldest.stop();
+          } catch {
+            // Ignore already-stopped source
+          }
+        }
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = this.minigunBuffer;
+      src.playbackRate.value =
+        cfg.minigunRateMin +
+        Math.random() * (cfg.minigunRateMax - cfg.minigunRateMin);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(cfg.minigunGain, ctx.currentTime);
+      src.connect(gain);
+      gain.connect(this.masterGain);
+
+      this.activeMinigunSources.push(src);
+      src.onended = () => {
+        const idx = this.activeMinigunSources.indexOf(src);
+        if (idx !== -1) {
+          this.activeMinigunSources.splice(idx, 1);
+        }
+      };
+
+      src.start(ctx.currentTime);
+      return;
+    }
+
+    if (!this.noiseBuffer) {
       return;
     }
 
@@ -674,9 +739,48 @@ export class SynthAudio {
       skidGain.connect(master);
       skidSrc.start();
       this.skidGain = skidGain;
+
+      this.startSampleLoads(ctx);
     } catch (err) {
       console.warn('[Audio] Failed to initialize AudioContext', err);
       this.ctx = null;
+    }
+  }
+
+  private startSampleLoads(ctx: AudioContext): void {
+    if (this.samplesLoadStarted) {
+      return;
+    }
+    this.samplesLoadStarted = true;
+    void this.loadSampleBuffer(ctx, CFG.audio.samples.shotgunUrl, 'shotgun');
+    void this.loadSampleBuffer(ctx, CFG.audio.samples.minigunUrl, 'minigun');
+  }
+
+  private async loadSampleBuffer(
+    ctx: AudioContext,
+    url: string,
+    slot: 'shotgun' | 'minigun'
+  ): Promise<void> {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        console.warn(
+          `[Audio] Failed to load ${url} (HTTP ${response.status}); using procedural ${slot} fallback.`
+        );
+        return;
+      }
+      const data = await response.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(data);
+      if (slot === 'shotgun') {
+        this.shotgunBuffer = decoded;
+      } else {
+        this.minigunBuffer = decoded;
+      }
+    } catch (err) {
+      console.warn(
+        `[Audio] Could not decode ${url}; using procedural ${slot} fallback.`,
+        err
+      );
     }
   }
 }

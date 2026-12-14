@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CFG } from '../config';
+import { detectTouchDevice } from '../core/input';
 import { Weapon, WeaponId } from '../game/weapons';
 
 export type GameLifecycleState =
@@ -100,6 +101,7 @@ export class HudController {
 
   private readonly muteBtnEl: HTMLButtonElement;
   private readonly pauseBtnEl: HTMLButtonElement;
+  private readonly isTouchDevice: boolean;
 
   private readonly floatingPool: FloatingTextSlot[] = [];
   private floatingCursor = 0;
@@ -126,6 +128,7 @@ export class HudController {
   private hintHidden = false;
 
   public constructor(root: HTMLElement, callbacks: HudCallbacks) {
+    this.isTouchDevice = detectTouchDevice();
     this.topbarEl = document.createElement('div');
     this.topbarEl.className = 'hud-topbar dimmed';
 
@@ -202,14 +205,16 @@ export class HudController {
 
     this.pauseBtnEl = document.createElement('button');
     this.pauseBtnEl.className = 'hud-pill';
-    this.pauseBtnEl.textContent = '[P] PAUSE';
+    this.pauseBtnEl.textContent = this.isTouchDevice ? '❚❚' : '[P] PAUSE';
     makeUnfocusableButton(this.pauseBtnEl, () => callbacks.onPauseClicked());
     controls.appendChild(this.pauseBtnEl);
 
-    const resetBadgeEl = document.createElement('div');
-    resetBadgeEl.className = 'hud-pill';
-    resetBadgeEl.textContent = '[R] RESTART';
-    controls.appendChild(resetBadgeEl);
+    if (!this.isTouchDevice) {
+      const resetBadgeEl = document.createElement('div');
+      resetBadgeEl.className = 'hud-pill';
+      resetBadgeEl.textContent = '[R] RESTART';
+      controls.appendChild(resetBadgeEl);
+    }
 
     this.topbarEl.appendChild(controls);
     root.appendChild(this.topbarEl);
@@ -224,7 +229,9 @@ export class HudController {
 
     this.hintEl = document.createElement('div');
     this.hintEl.className = 'hud-hint hidden';
-    this.hintEl.textContent = 'SHOOT TO MOVE';
+    this.hintEl.textContent = this.isTouchDevice
+      ? 'TOUCH & HOLD TO SHOOT — DRAG TO AIM'
+      : 'SHOOT TO MOVE';
     root.appendChild(this.hintEl);
 
     // MENU MODAL
@@ -238,8 +245,9 @@ export class HudController {
     menuTagline.textContent = 'NO ENGINE // ONLY WEAPON RECOIL';
     const menuControls = document.createElement('div');
     menuControls.className = 'hud-modal-controls-hint';
-    menuControls.innerHTML =
-      'AIM WITH MOUSE OR TOUCH &bull; HOLD LMB / SPACE TO FIRE<br/>[P] PAUSE &bull; [M] MUTE &bull; [R] QUICK RESTART';
+    menuControls.innerHTML = this.isTouchDevice
+      ? 'TOUCH &amp; HOLD TO SHOOT — RECOIL THROWS YOU BACK<br/>DRAG TO AIM &bull; TAP ❚❚ TO PAUSE'
+      : 'AIM WITH MOUSE — LMB / SPACE TO SHOOT — RECOIL MOVES YOU<br/>P / ESC TO PAUSE &bull; [M] MUTE &bull; [R] RESTART';
     this.menuBestEl = document.createElement('div');
     this.menuBestEl.className = 'hud-sub-prompt';
     this.menuBestEl.textContent = 'BEST SCORE: 0';
@@ -249,7 +257,9 @@ export class HudController {
     makeUnfocusableButton(startBtn, () => callbacks.onStartClicked());
     const startSub = document.createElement('div');
     startSub.className = 'hud-sub-prompt';
-    startSub.textContent = 'CLICK ANYWHERE OR PRESS SPACE';
+    startSub.textContent = this.isTouchDevice
+      ? 'TAP PLAY TO START'
+      : 'CLICK ANYWHERE OR PRESS SPACE';
 
     this.menuModalEl.appendChild(menuTitle);
     this.menuModalEl.appendChild(menuTagline);
@@ -267,7 +277,9 @@ export class HudController {
     pauseTitle.textContent = 'PAUSED';
     const pauseSub = document.createElement('div');
     pauseSub.className = 'hud-sub-prompt';
-    pauseSub.textContent = 'PRESS P OR ESC TO RESUME';
+    pauseSub.textContent = this.isTouchDevice
+      ? 'TAP ❚❚ TO RESUME'
+      : 'P / ESC TO PAUSE & RESUME';
     this.pauseModalEl.appendChild(pauseTitle);
     this.pauseModalEl.appendChild(pauseSub);
     root.appendChild(this.pauseModalEl);
@@ -530,7 +542,13 @@ export class HudController {
 
     if (s.paused !== this.lastPausedState) {
       this.lastPausedState = s.paused;
-      this.pauseBtnEl.textContent = s.paused ? '[P] RESUME' : '[P] PAUSE';
+      this.pauseBtnEl.textContent = this.isTouchDevice
+        ? s.paused
+          ? '▶'
+          : '❚❚'
+        : s.paused
+          ? '[P] RESUME'
+          : '[P] PAUSE';
       this.pauseBtnEl.classList.toggle('active', s.paused);
       this.pauseModalEl.classList.toggle(
         'visible',

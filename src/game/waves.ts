@@ -14,6 +14,7 @@ interface TelegraphSlot {
   x: number;
   z: number;
   remaining: number;
+  duration: number;
   hpScale: number;
   vmaxScale: number;
   group: THREE.Group;
@@ -49,13 +50,16 @@ function getArchetypeRadius(archetype: EnemyArchetype): number {
 export class WaveDirector {
   public readonly onWaveBanner = new TypedSignal<number>();
   public readonly onWaveCleared = new TypedSignal<number>();
+  public readonly onMilestoneBreak = new TypedSignal<number>();
 
   private currentWave = 0;
-  private phase: 'interwave' | 'combat' = 'interwave';
+  private phase: 'interwave' | 'combat' | 'milestone_wait' = 'interwave';
   private interWaveTimer = 0;
   private cadenceTimer = 0;
   private currentHpScale = 1;
   private currentVmaxScale = 1;
+  private pendingGraceTelegraph = 0;
+  private activeWaveTelegraphDuration: number = CFG.waves.spawnTelegraph;
 
   private readonly spawnQueue: EnemyArchetype[] = [];
   private readonly telegraphs: TelegraphSlot[] = [];
@@ -125,6 +129,7 @@ export class WaveDirector {
         x: 0,
         z: 0,
         remaining: 0,
+        duration: CFG.waves.spawnTelegraph,
         hpScale: 1,
         vmaxScale: 1,
         group,
@@ -139,6 +144,13 @@ export class WaveDirector {
     this.clearTelegraphs();
     this.spawnQueue.length = 0;
     this.currentWave = 0;
+    this.pendingGraceTelegraph = 0;
+    this.activeWaveTelegraphDuration = CFG.waves.spawnTelegraph;
+    this.enterInterWave();
+  }
+
+  public resumeAfterMilestoneBreak(): void {
+    this.pendingGraceTelegraph = CFG.waves.milestoneGrace;
     this.enterInterWave();
   }
 
@@ -161,7 +173,7 @@ export class WaveDirector {
     mines: MineManager,
     pickups: PickupManager
   ): void {
-    if (!player.alive) {
+    if (!player.alive || this.phase === 'milestone_wait') {
       return;
     }
 
@@ -212,17 +224,25 @@ export class WaveDirector {
       enemies.getActiveCount() === 0
     ) {
       this.onWaveCleared.emit(this.currentWave);
-      this.enterInterWave();
+      if (
+        this.currentWave > 0 &&
+        this.currentWave % CFG.waves.milestoneInterval === 0
+      ) {
+        this.phase = 'milestone_wait';
+        this.onMilestoneBreak.emit(this.currentWave);
+      } else {
+        this.enterInterWave();
+      }
     }
   }
 
   public renderUpdate(): void {
-    const duration = CFG.waves.spawnTelegraph;
     for (let i = 0; i < this.telegraphs.length; i++) {
       const t = this.telegraphs[i]!;
       if (!t.active) {
         continue;
       }
+      const duration = Math.max(CFG.physics.epsilon, t.duration);
       const progress = 1 - Math.max(0, t.remaining / duration);
       const ringScale = 0.65 + progress * 0.55;
       t.group.scale.set(ringScale, 1, ringScale);
@@ -248,6 +268,11 @@ export class WaveDirector {
     this.currentWave += 1;
     this.phase = 'combat';
     this.cadenceTimer = 0;
+    this.activeWaveTelegraphDuration = Math.max(
+      CFG.waves.spawnTelegraph,
+      this.pendingGraceTelegraph
+    );
+    this.pendingGraceTelegraph = 0;
 
     const n = this.currentWave;
     this.currentVmaxScale = Math.min(
@@ -351,11 +376,13 @@ export class WaveDirector {
     }
 
     const color = getArchetypeColor(archetype);
+    const telegraphDur = this.activeWaveTelegraphDuration;
     slot.active = true;
     slot.archetype = archetype;
     slot.x = chosenX;
     slot.z = chosenZ;
-    slot.remaining = CFG.waves.spawnTelegraph;
+    slot.duration = telegraphDur;
+    slot.remaining = telegraphDur;
     slot.hpScale = this.currentHpScale;
     slot.vmaxScale = this.currentVmaxScale;
     slot.ringMat.color.setHex(color);
