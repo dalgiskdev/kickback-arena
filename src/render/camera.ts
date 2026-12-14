@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { CFG } from '../config';
 
 const DEG_TO_RAD = Math.PI / 180;
+const NARROW_ASPECT_THRESHOLD = 1.3;
+const MIN_CLAMPED_ASPECT = 0.45;
+const MAX_DYNAMIC_FOV = 64;
+const MAX_DISTANCE_SCALE = 1.65;
 
 function clampVectorLength(
   x: number,
@@ -23,6 +27,8 @@ export class ArenaCamera {
 
   private focusX = 0;
   private focusZ = 0;
+  private baseFov: number = CFG.camera.fov;
+  private distanceScale = 1;
   private trauma = 0;
   private shakeClock = 0;
   private fovKickTimer = 0;
@@ -43,11 +49,32 @@ export class ArenaCamera {
       CFG.camera.near,
       CFG.camera.far
     );
+    this.updateResponsiveFraming(aspect);
     this.reset(0, 0);
   }
 
+  private updateResponsiveFraming(aspect: number): void {
+    const safeAspect = Math.max(aspect, MIN_CLAMPED_ASPECT);
+    if (safeAspect < NARROW_ASPECT_THRESHOLD) {
+      const ratio = NARROW_ASPECT_THRESHOLD / safeAspect;
+      this.baseFov = Math.min(
+        MAX_DYNAMIC_FOV,
+        CFG.camera.fov * Math.pow(ratio, 0.25)
+      );
+      this.distanceScale = Math.min(MAX_DISTANCE_SCALE, Math.pow(ratio, 0.45));
+    } else {
+      this.baseFov = CFG.camera.fov;
+      this.distanceScale = 1;
+    }
+  }
+
   public resize(width: number, height: number): void {
-    this.camera.aspect = Math.max(width, 1) / Math.max(height, 1);
+    const aspect = Math.max(width, 1) / Math.max(height, 1);
+    this.camera.aspect = aspect;
+    this.updateResponsiveFraming(aspect);
+    if (this.fovKickTimer <= 0) {
+      this.camera.fov = this.baseFov;
+    }
     this.camera.updateProjectionMatrix();
   }
 
@@ -56,12 +83,15 @@ export class ArenaCamera {
     this.focusZ = playerZ;
     this.trauma = 0;
     this.fovKickTimer = 0;
-    this.camera.fov = CFG.camera.fov;
+    this.fovKickPeak = 0;
+    this.punchTimer = 0;
+    this.punchMagnitude = 0;
+    this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
     this.camera.position.set(
-      playerX + CFG.camera.offsetX,
-      CFG.camera.offsetY,
-      playerZ + CFG.camera.offsetZ
+      playerX + CFG.camera.offsetX * this.distanceScale,
+      CFG.camera.offsetY * this.distanceScale,
+      playerZ + CFG.camera.offsetZ * this.distanceScale
     );
     this.camera.lookAt(playerX, 0, playerZ);
   }
@@ -143,10 +173,10 @@ export class ArenaCamera {
         CFG.camera.railgunFovKickDuration > 0
           ? this.fovKickTimer / CFG.camera.railgunFovKickDuration
           : 0;
-      this.camera.fov = CFG.camera.fov + this.fovKickPeak * Math.min(1, ratio);
+      this.camera.fov = this.baseFov + this.fovKickPeak * Math.min(1, ratio);
       this.camera.updateProjectionMatrix();
-    } else if (this.camera.fov !== CFG.camera.fov) {
-      this.camera.fov = CFG.camera.fov;
+    } else if (this.camera.fov !== this.baseFov) {
+      this.camera.fov = this.baseFov;
       this.camera.updateProjectionMatrix();
     }
 
@@ -161,9 +191,9 @@ export class ArenaCamera {
     }
 
     this.camera.position.set(
-      this.focusX + CFG.camera.offsetX + shakeX + punchX,
-      CFG.camera.offsetY + shakeY,
-      this.focusZ + CFG.camera.offsetZ + shakeZ + punchZ
+      this.focusX + CFG.camera.offsetX * this.distanceScale + shakeX + punchX,
+      CFG.camera.offsetY * this.distanceScale + shakeY,
+      this.focusZ + CFG.camera.offsetZ * this.distanceScale + shakeZ + punchZ
     );
 
     const lookX = interpPlayerX + (this.focusX - interpPlayerX) + shakeX + punchX;

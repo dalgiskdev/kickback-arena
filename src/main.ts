@@ -331,6 +331,22 @@ function bootstrap(): void {
     }
   };
 
+  const goToMenu = (): void => {
+    if (isAdBreak || isRestarting) {
+      return;
+    }
+    poki.gameplayStop();
+    manualPaused = false;
+    autoPaused = false;
+    reviveUsedThisRun = false;
+    syncLoopPause();
+    loop.setExternalTimeScale(1);
+    resetArenaEntities();
+    input.clearAll();
+    hud.refreshCosmetics(cosmetics);
+    gameState = 'MENU';
+  };
+
   const handleRestartTrigger = (): void => {
     if (isRestarting || isAdBreak) {
       return;
@@ -373,6 +389,13 @@ function bootstrap(): void {
       },
       onPauseClicked: () => {
         togglePause();
+      },
+      onMenuClicked: () => {
+        if (isAdBreak || isRestarting) {
+          return;
+        }
+        audio.uiClick();
+        goToMenu();
       },
       onCosmeticSelected: (category, id) => {
         if (cosmetics.select(category, id)) {

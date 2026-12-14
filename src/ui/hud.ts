@@ -26,6 +26,7 @@ export interface HudCallbacks {
   onReviveClicked: () => void;
   onMuteClicked: () => void;
   onPauseClicked: () => void;
+  onMenuClicked: () => void;
   onCosmeticSelected: (category: CosmeticCategory, id: string) => void;
 }
 
@@ -387,12 +388,34 @@ export class HudController {
     const pauseTitle = document.createElement('div');
     pauseTitle.className = 'hud-modal-title';
     pauseTitle.textContent = 'PAUSED';
+    const pauseActions = document.createElement('div');
+    pauseActions.className = 'hud-pause-actions';
+
+    const pauseResumeBtn = document.createElement('button');
+    pauseResumeBtn.className = 'hud-action-btn';
+    pauseResumeBtn.textContent = 'RESUME';
+    makeUnfocusableButton(pauseResumeBtn, () => callbacks.onPauseClicked());
+    pauseActions.appendChild(pauseResumeBtn);
+
+    const pauseRestartBtn = document.createElement('button');
+    pauseRestartBtn.className = 'hud-secondary-btn';
+    pauseRestartBtn.textContent = 'RESTART';
+    makeUnfocusableButton(pauseRestartBtn, () => callbacks.onRestartClicked());
+    pauseActions.appendChild(pauseRestartBtn);
+
+    const pauseMenuBtn = document.createElement('button');
+    pauseMenuBtn.className = 'hud-secondary-btn';
+    pauseMenuBtn.textContent = 'MENU';
+    makeUnfocusableButton(pauseMenuBtn, () => callbacks.onMenuClicked());
+    pauseActions.appendChild(pauseMenuBtn);
+
     const pauseSub = document.createElement('div');
     pauseSub.className = 'hud-sub-prompt';
     pauseSub.textContent = this.isTouchDevice
-      ? 'TAP ❚❚ TO RESUME'
+      ? 'TAP ❚❚ OR RESUME TO CONTINUE'
       : 'P / ESC TO PAUSE & RESUME';
     this.pauseModalEl.appendChild(pauseTitle);
+    this.pauseModalEl.appendChild(pauseActions);
     this.pauseModalEl.appendChild(pauseSub);
     root.appendChild(this.pauseModalEl);
 
@@ -468,6 +491,12 @@ export class HudController {
     this.reviveBtnEl.appendChild(reviveSub);
     makeUnfocusableButton(this.reviveBtnEl, () => callbacks.onReviveClicked());
     goActions.appendChild(this.reviveBtnEl);
+
+    const goMenuBtn = document.createElement('button');
+    goMenuBtn.className = 'hud-secondary-btn';
+    goMenuBtn.textContent = 'MENU';
+    makeUnfocusableButton(goMenuBtn, () => callbacks.onMenuClicked());
+    goActions.appendChild(goMenuBtn);
 
     const goSub = document.createElement('div');
     goSub.className = 'hud-sub-prompt';
@@ -779,8 +808,10 @@ export class HudController {
 
       const isGameOver = s.gameState === 'GAME_OVER';
       this.gameOverModalEl.classList.toggle('visible', isGameOver);
-      if (isGameOver) {
+      if (s.gameState !== 'PLAYING') {
         this.pauseModalEl.classList.remove('visible');
+      }
+      if (isGameOver) {
         this.goScoreValEl.textContent = `${s.score}`;
         this.goBestValEl.textContent = `${s.bestScore}`;
         this.goWaveValEl.textContent = `${s.wave}`;

@@ -61,13 +61,14 @@
 
       .hud-topbar {
         position: absolute;
-        top: 16px;
-        left: 20px;
-        right: 20px;
+        top: clamp(6px, 2vh, 16px);
+        left: clamp(8px, 2vw, 20px);
+        right: clamp(8px, 2vw, 20px);
         display: flex;
         justify-content: space-between;
         align-items: flex-start;
-        font-size: 13px;
+        gap: clamp(6px, 1.5vw, 14px);
+        font-size: clamp(10px, 1.9vh, 13px);
         letter-spacing: 0.08em;
         text-transform: uppercase;
         color: rgba(220, 244, 255, 0.92);
@@ -82,12 +83,12 @@
       .hud-left-stack {
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        min-width: 210px;
+        gap: clamp(3px, 1vh, 8px);
+        min-width: clamp(110px, 22vw, 210px);
       }
 
       .hud-hp-card {
-        padding: 7px 10px;
+        padding: clamp(3px, 0.9vh, 7px) clamp(6px, 1.2vw, 10px);
         border-radius: 7px;
         background: rgba(10, 22, 34, 0.74);
         border: 1px solid rgba(53, 240, 208, 0.35);
@@ -96,14 +97,14 @@
       .hud-hp-header {
         display: flex;
         justify-content: space-between;
-        font-size: 11px;
+        font-size: clamp(9px, 1.7vh, 11px);
         font-weight: 700;
-        margin-bottom: 5px;
+        margin-bottom: clamp(2px, 0.7vh, 5px);
       }
 
       .hud-hp-track {
         width: 100%;
-        height: 8px;
+        height: clamp(5px, 1.2vh, 8px);
         border-radius: 4px;
         background: rgba(255, 255, 255, 0.1);
         overflow: hidden;
@@ -126,11 +127,12 @@
         align-items: center;
         text-align: center;
         white-space: nowrap;
-        gap: 4px;
+        gap: clamp(1px, 0.5vh, 4px);
       }
 
       .hud-score-val {
-        font-size: 28px;
+        font-size: clamp(16px, 4.2vh, 28px);
+        line-height: 1.05;
         font-weight: 900;
         letter-spacing: 0.1em;
         color: #ffffff;
@@ -138,16 +140,16 @@
       }
 
       .hud-best-sub {
-        font-size: 11px;
+        font-size: clamp(9px, 1.6vh, 11px);
         font-weight: 700;
-        letter-spacing: 0.16em;
+        letter-spacing: 0.14em;
         color: rgba(255, 209, 102, 0.88);
       }
 
       .hud-wave-sub {
-        font-size: 12px;
+        font-size: clamp(9px, 1.7vh, 12px);
         font-weight: 700;
-        letter-spacing: 0.16em;
+        letter-spacing: 0.14em;
         color: #9ad8ee;
       }
 
@@ -162,12 +164,12 @@
 
       .hud-combo-box {
         margin-top: 2px;
-        padding: 3px 12px 5px;
+        padding: clamp(2px, 0.5vh, 3px) clamp(6px, 1.4vw, 12px) clamp(3px, 0.7vh, 5px);
         border-radius: 6px;
         background: rgba(255, 130, 36, 0.22);
         border: 1px solid rgba(255, 180, 50, 0.82);
         color: #ffd166;
-        font-size: 13px;
+        font-size: clamp(10px, 1.9vh, 13px);
         font-weight: 800;
         opacity: 0;
         transform: scale(0.9);
@@ -235,18 +237,18 @@
 
       .hud-controls {
         display: flex;
-        gap: 10px;
+        gap: clamp(4px, 1vw, 10px);
         align-items: center;
       }
 
       .hud-pill {
-        padding: 6px 11px;
+        padding: clamp(3px, 0.8vh, 6px) clamp(6px, 1.2vw, 11px);
         border-radius: 6px;
         background: rgba(10, 22, 34, 0.74);
         border: 1px solid rgba(53, 240, 208, 0.32);
         color: inherit;
         font-family: inherit;
-        font-size: 12px;
+        font-size: clamp(9px, 1.7vh, 12px);
         letter-spacing: 0.08em;
         text-transform: uppercase;
         font-weight: 700;
@@ -256,6 +258,10 @@
       }
 
       button.hud-pill {
+        min-height: 32px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
         pointer-events: auto;
         cursor: pointer;
       }
@@ -288,15 +294,15 @@
         top: 24%;
         left: 50%;
         transform: translate(-50%, -50%) scale(0.92);
-        padding: 12px 36px;
+        padding: clamp(8px, 1.8vh, 12px) clamp(18px, 4vw, 36px);
         border-radius: 10px;
         background: rgba(8, 18, 30, 0.8);
         border: 1px solid rgba(53, 240, 208, 0.65);
         box-shadow: 0 0 32px rgba(53, 240, 208, 0.25);
         color: #ffffff;
-        font-size: 32px;
+        font-size: clamp(18px, 4.5vh, 32px);
         font-weight: 900;
-        letter-spacing: 0.26em;
+        letter-spacing: 0.22em;
         text-transform: uppercase;
         white-space: nowrap;
         opacity: 0;
@@ -383,47 +389,47 @@
       }
 
       .hud-cosmetics-strip {
-        margin-top: 18px;
-        padding-top: 14px;
+        margin-top: clamp(8px, 2vh, 18px);
+        padding-top: clamp(6px, 1.6vh, 14px);
         border-top: 1px solid rgba(168, 216, 234, 0.2);
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        gap: clamp(4px, 1vh, 8px);
       }
 
       .hud-cosmetic-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 10px;
+        gap: clamp(6px, 1.4vw, 10px);
       }
 
       .hud-cosmetic-label {
-        font-size: 10px;
+        font-size: clamp(9px, 1.5vh, 10px);
         font-weight: 800;
-        letter-spacing: 0.16em;
+        letter-spacing: 0.14em;
         color: rgba(168, 216, 234, 0.78);
-        min-width: 66px;
+        min-width: clamp(52px, 12vw, 66px);
         text-align: left;
       }
 
       .hud-cosmetic-swatches {
         display: flex;
-        gap: 7px;
+        gap: clamp(4px, 1vw, 7px);
         flex-wrap: wrap;
         justify-content: flex-end;
       }
 
       .hud-swatch-btn {
-        min-width: 34px;
-        min-height: 34px;
-        padding: 0 8px;
+        min-width: 32px;
+        min-height: 32px;
+        padding: 0 clamp(5px, 1vw, 8px);
         border-radius: 8px;
         border: 2px solid rgba(255, 255, 255, 0.22);
         background: rgba(16, 34, 52, 0.85);
         color: #ffffff;
         font-family: inherit;
-        font-size: 11px;
+        font-size: clamp(9px, 1.6vh, 11px);
         font-weight: 800;
         letter-spacing: 0.06em;
         cursor: pointer;
@@ -456,28 +462,77 @@
         border: 1px solid rgba(255, 255, 255, 0.4);
       }
 
-      .hud-go-actions {
-        margin-top: 18px;
+      .hud-pause-actions {
+        margin-top: clamp(10px, 2.5vh, 18px);
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 10px;
+        gap: clamp(6px, 1.4vh, 10px);
+      }
+
+      .hud-pause-actions .hud-action-btn {
+        margin-top: 0;
+        min-width: clamp(180px, 46vw, 240px);
+      }
+
+      .hud-go-actions {
+        margin-top: clamp(8px, 2.2vh, 18px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: clamp(6px, 1.4vh, 10px);
       }
 
       .hud-go-actions .hud-action-btn {
         margin-top: 0;
-        min-width: 240px;
+        min-width: clamp(180px, 46vw, 240px);
+      }
+
+      .hud-secondary-btn {
+        min-width: clamp(160px, 40vw, 220px);
+        min-height: 34px;
+        padding: clamp(7px, 1.4vh, 10px) clamp(16px, 3vw, 24px);
+        border-radius: 999px;
+        border: 1px solid rgba(168, 216, 234, 0.45);
+        background: rgba(16, 34, 52, 0.85);
+        color: #e6f7ff;
+        font-family: inherit;
+        font-size: clamp(11px, 2vh, 13px);
+        font-weight: 800;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        cursor: pointer;
+        pointer-events: none;
+        transition: transform 0.1s ease, border-color 0.15s ease;
+      }
+
+      .hud-secondary-btn:focus {
+        outline: none;
+      }
+
+      .hud-modal.visible .hud-secondary-btn {
+        pointer-events: auto;
+      }
+
+      .hud-secondary-btn:hover {
+        border-color: rgba(53, 240, 208, 0.85);
+        transform: scale(1.03);
+      }
+
+      .hud-secondary-btn:active {
+        transform: scale(0.98);
       }
 
       .hud-revive-btn {
-        min-width: 220px;
-        padding: 10px 24px;
+        min-width: clamp(170px, 42vw, 220px);
+        min-height: 36px;
+        padding: clamp(6px, 1.4vh, 10px) clamp(16px, 3vw, 24px);
         border-radius: 999px;
         border: 1px solid #7f9dff;
         background: linear-gradient(135deg, #3d6bff, #6c4dff);
         color: #ffffff;
         font-family: inherit;
-        font-size: 14px;
+        font-size: clamp(11px, 2vh, 14px);
         font-weight: 900;
         letter-spacing: 0.16em;
         text-transform: uppercase;
@@ -566,10 +621,12 @@
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%);
-        min-width: 340px;
+        min-width: min(340px, 92vw);
         max-width: 92vw;
-        padding: 28px 40px;
-        border-radius: 16px;
+        max-height: 92vh;
+        overflow-y: auto;
+        padding: clamp(12px, 3vh, 28px) clamp(14px, 3.5vw, 40px);
+        border-radius: clamp(10px, 2vh, 16px);
         background: rgba(7, 16, 26, 0.9);
         border: 1px solid rgba(53, 240, 208, 0.58);
         box-shadow: 0 16px 48px rgba(0, 0, 0, 0.65),
@@ -592,9 +649,9 @@
       }
 
       .hud-modal-title {
-        font-size: 34px;
+        font-size: clamp(20px, 4.8vh, 34px);
         font-weight: 900;
-        letter-spacing: 0.22em;
+        letter-spacing: clamp(0.1em, 0.4vw, 0.22em);
         text-transform: uppercase;
         color: #ffffff;
         text-shadow: 0 0 18px rgba(53, 240, 208, 0.45);
@@ -606,46 +663,46 @@
       }
 
       .hud-modal-tagline {
-        margin-top: 8px;
-        font-size: 12px;
+        margin-top: clamp(3px, 1vh, 8px);
+        font-size: clamp(9px, 1.8vh, 12px);
         font-weight: 700;
-        letter-spacing: 0.18em;
+        letter-spacing: 0.16em;
         text-transform: uppercase;
         color: #35f0d0;
       }
 
       .hud-modal-controls-hint {
-        margin-top: 14px;
-        font-size: 12px;
-        line-height: 1.65;
-        letter-spacing: 0.1em;
+        margin-top: clamp(6px, 1.8vh, 14px);
+        font-size: clamp(9px, 1.7vh, 12px);
+        line-height: 1.45;
+        letter-spacing: 0.08em;
         color: rgba(190, 228, 245, 0.82);
       }
 
       .hud-stats-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 14px;
-        margin: 20px 0 6px;
+        gap: clamp(6px, 1.8vw, 14px);
+        margin: clamp(8px, 2.5vh, 20px) 0 clamp(4px, 1vh, 6px);
       }
 
       .hud-stat-box {
-        padding: 10px 12px;
+        padding: clamp(6px, 1.4vh, 10px) clamp(6px, 1.5vw, 12px);
         border-radius: 9px;
         background: rgba(15, 32, 48, 0.75);
         border: 1px solid rgba(168, 216, 234, 0.22);
       }
 
       .hud-stat-label {
-        font-size: 10px;
+        font-size: clamp(8px, 1.5vh, 10px);
         font-weight: 700;
-        letter-spacing: 0.16em;
+        letter-spacing: 0.14em;
         color: rgba(168, 216, 234, 0.75);
       }
 
       .hud-stat-value {
         margin-top: 4px;
-        font-size: 22px;
+        font-size: clamp(15px, 3.4vh, 22px);
         font-weight: 900;
         letter-spacing: 0.06em;
         color: #ffffff;
@@ -656,16 +713,17 @@
       }
 
       .hud-action-btn {
-        margin-top: 20px;
-        padding: 13px 34px;
+        margin-top: clamp(8px, 2.5vh, 20px);
+        min-height: 36px;
+        padding: clamp(8px, 1.8vh, 13px) clamp(20px, 4vw, 34px);
         border-radius: 999px;
         border: 1px solid #35f0d0;
         background: linear-gradient(135deg, #19b89c, #35f0d0);
         color: #06131d;
         font-family: inherit;
-        font-size: 15px;
+        font-size: clamp(12px, 2.2vh, 15px);
         font-weight: 900;
-        letter-spacing: 0.22em;
+        letter-spacing: 0.2em;
         text-transform: uppercase;
         cursor: pointer;
         pointer-events: none;
@@ -697,11 +755,24 @@
       }
 
       .hud-sub-prompt {
-        margin-top: 10px;
-        font-size: 11px;
+        margin-top: clamp(5px, 1.4vh, 10px);
+        font-size: clamp(9px, 1.6vh, 11px);
         font-weight: 700;
-        letter-spacing: 0.15em;
+        letter-spacing: 0.14em;
         color: rgba(168, 216, 234, 0.68);
+      }
+
+      @media (max-width: 480px) {
+        .hud-topbar {
+          flex-wrap: wrap;
+        }
+        .hud-left-stack {
+          min-width: 118px;
+        }
+        .hud-controls {
+          flex-wrap: wrap;
+          justify-content: flex-end;
+        }
       }
 
       .hud-crosshair {
