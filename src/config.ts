@@ -810,8 +810,8 @@ export const CFG = {
     samples: {
       shotgunUrl: './sfx/shotgun.mp3',
       minigunUrl: './sfx/minigun.mp3',
-      shotgunSampleGain: 0.304,
-      minigunSampleGain: 0.2375,
+      shotgunSampleGain: 0.27,
+      minigunSampleGain: 0.21,
       shotgunRateMin: 0.97,
       shotgunRateMax: 1.03,
       minigunRateMin: 0.94,
