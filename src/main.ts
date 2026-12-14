@@ -604,21 +604,6 @@ function bootstrap(): void {
     handleAutoPauseExit();
   });
 
-  window.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (
-      e.code === 'Space' &&
-      !e.repeat &&
-      gameState === 'GAME_OVER' &&
-      !isAdBreak &&
-      !isRestarting &&
-      gameOverGraceTimer <= 0 &&
-      fireReleasedInGameOver
-    ) {
-      e.preventDefault();
-      void restartAfterDeath();
-    }
-  });
-
   scoring.onChanged.on((snap) => {
     const total = runScoreOffset + snap.score;
     if (snap.score > 0 && gameState === 'PLAYING' && player.alive) {

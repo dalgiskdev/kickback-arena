@@ -529,12 +529,6 @@ export class HudController {
     const goActions = document.createElement('div');
     goActions.className = 'hud-go-actions';
 
-    this.restartBtnEl = document.createElement('button');
-    this.restartBtnEl.className = 'hud-action-btn';
-    this.restartBtnEl.textContent = 'RESTART';
-    makeUnfocusableButton(this.restartBtnEl, () => callbacks.onRestartClicked());
-    goActions.appendChild(this.restartBtnEl);
-
     this.reviveBtnEl = document.createElement('button');
     this.reviveBtnEl.className = 'hud-revive-btn hidden';
     const reviveMain = document.createElement('span');
@@ -543,7 +537,7 @@ export class HudController {
       '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
       '<rect x="2" y="4" width="20" height="16" rx="3.5" stroke="#ffffff" stroke-width="2"/>' +
       '<polygon points="10,8.5 16.5,12 10,15.5" fill="#ffffff"/>' +
-      '</svg><span>REVIVE</span>';
+      '</svg><span>CONTINUE</span>';
     const reviveSub = document.createElement('span');
     reviveSub.className = 'hud-revive-sub';
     reviveSub.textContent = 'watch a short ad';
@@ -551,6 +545,12 @@ export class HudController {
     this.reviveBtnEl.appendChild(reviveSub);
     makeUnfocusableButton(this.reviveBtnEl, () => callbacks.onReviveClicked());
     goActions.appendChild(this.reviveBtnEl);
+
+    this.restartBtnEl = document.createElement('button');
+    this.restartBtnEl.className = 'hud-secondary-btn';
+    this.restartBtnEl.textContent = 'RESTART';
+    makeUnfocusableButton(this.restartBtnEl, () => callbacks.onRestartClicked());
+    goActions.appendChild(this.restartBtnEl);
 
     const goMenuBtn = document.createElement('button');
     goMenuBtn.className = 'hud-secondary-btn';
@@ -560,7 +560,7 @@ export class HudController {
 
     const goSub = document.createElement('div');
     goSub.className = 'hud-sub-prompt';
-    goSub.textContent = 'PRESS SPACE OR R TO RESTART';
+    goSub.textContent = 'PRESS R TO RESTART';
     if (this.isTouchDevice) {
       goSub.style.display = 'none';
     }
@@ -948,6 +948,11 @@ export class HudController {
         this.goBestValEl.textContent = `${s.bestScore}`;
         this.goWaveValEl.textContent = `${s.wave}`;
       }
+    } else if (
+      s.gameState !== 'GAME_OVER' &&
+      this.gameOverModalEl.classList.contains('visible')
+    ) {
+      this.gameOverModalEl.classList.remove('visible');
     }
 
     if (this.waveBannerTimer > 0) {
