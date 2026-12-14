@@ -5,7 +5,6 @@ const DEG_TO_RAD = Math.PI / 180;
 const NARROW_ASPECT_THRESHOLD = 1.3;
 const MIN_CLAMPED_ASPECT = 0.45;
 const MAX_DYNAMIC_FOV = 64;
-const MAX_DISTANCE_SCALE = 1.65;
 
 function clampVectorLength(
   x: number,

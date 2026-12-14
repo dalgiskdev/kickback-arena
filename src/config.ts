@@ -6,6 +6,7 @@ export const CFG = {
     selectionKey: 'kickback.sel',
     statsKey: 'kickback.stats',
     runKey: 'kickback.run',
+    runSaveThrottleMs: 500,
   },
 
   sdk: {
@@ -506,6 +507,8 @@ export const CFG = {
     offsetX: 0,
     offsetY: 34,
     offsetZ: 16,
+    framingMarginScale: 1.08,
+    framingMaxDistanceScale: 2.2,
     followStiffness: 6,
     velLookaheadScale: 0.22,
     velLookaheadMax: 5,
