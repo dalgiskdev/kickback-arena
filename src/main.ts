@@ -71,7 +71,7 @@ function bootstrap(): void {
   let isAdBreak = false;
   let postAdCountdownTimer = 0;
   let reviveUsedThisRun = false;
-  let reviveFailedOnGameOver = false;
+  let reviveUnlockedOnGameOver = false;
 
   const cosmetics = new CosmeticsManager();
   const effects = new EffectsManager(arena.scene, arena.materials);
@@ -223,7 +223,7 @@ function bootstrap(): void {
     gameOverGraceTimer = 0;
     fireReleasedInGameOver = false;
     postAdCountdownTimer = 0;
-    reviveFailedOnGameOver = false;
+    reviveUnlockedOnGameOver = false;
     loop.resetAccumulator();
   };
 
@@ -332,7 +332,7 @@ function bootstrap(): void {
     }
   };
 
-  const attemptRewardedRevive = async (): Promise<void> => {
+  const runGameOverRewardedBreak = async (): Promise<void> => {
     if (
       gameState !== 'GAME_OVER' ||
       reviveUsedThisRun ||
@@ -362,16 +362,31 @@ function bootstrap(): void {
       syncLoopPause();
     }
 
+    if (gameState !== 'GAME_OVER') {
+      return;
+    }
+
+    reviveUnlockedOnGameOver = rewarded;
+    gameOverGraceTimer = CFG.player.restartGraceDelay;
+    fireReleasedInGameOver = false;
     if (!rewarded) {
-      reviveFailedOnGameOver = true;
-      gameOverGraceTimer = 0.5;
-      fireReleasedInGameOver = false;
       hud.hideReviveButton();
+    }
+  };
+
+  const continueAfterRevive = (): void => {
+    if (
+      gameState !== 'GAME_OVER' ||
+      !reviveUnlockedOnGameOver ||
+      reviveUsedThisRun ||
+      isAdBreak ||
+      isRestarting
+    ) {
       return;
     }
 
     reviveUsedThisRun = true;
-    reviveFailedOnGameOver = false;
+    reviveUnlockedOnGameOver = false;
     dyingTimer = 0;
     gameOverGraceTimer = 0;
     fireReleasedInGameOver = false;
@@ -515,7 +530,7 @@ function bootstrap(): void {
         handleRestartTrigger();
       },
       onReviveClicked: () => {
-        void attemptRewardedRevive();
+        continueAfterRevive();
       },
       onMuteClicked: () => {
         toggleUserMute();
@@ -888,6 +903,9 @@ function bootstrap(): void {
             gameState = 'GAME_OVER';
             gameOverGraceTimer = CFG.player.restartGraceDelay;
             fireReleasedInGameOver = !inputState.fireHeld;
+            if (!reviveUsedThisRun) {
+              void runGameOverRewardedBreak();
+            }
           }
         } else if (gameState === 'GAME_OVER') {
           if (gameOverGraceTimer > 0) {
@@ -1007,8 +1025,8 @@ function bootstrap(): void {
         (gameOverGraceTimer <= 0 && fireReleasedInGameOver);
       hudStateScratch.reviveAvailable =
         gameState === 'GAME_OVER' &&
-        !reviveUsedThisRun &&
-        !reviveFailedOnGameOver;
+        reviveUnlockedOnGameOver &&
+        !reviveUsedThisRun;
       hudStateScratch.countdownDigit =
         gameState === 'PLAYING' && postAdCountdownTimer > 0
           ? Math.ceil(postAdCountdownTimer)

@@ -540,7 +540,7 @@ export class HudController {
       '</svg><span>CONTINUE</span>';
     const reviveSub = document.createElement('span');
     reviveSub.className = 'hud-revive-sub';
-    reviveSub.textContent = 'watch a short ad';
+    reviveSub.textContent = 'resume run';
     this.reviveBtnEl.appendChild(reviveMain);
     this.reviveBtnEl.appendChild(reviveSub);
     makeUnfocusableButton(this.reviveBtnEl, () => callbacks.onReviveClicked());
