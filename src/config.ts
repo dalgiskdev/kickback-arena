@@ -16,13 +16,6 @@ export const CFG = {
     postAdSlowMoScale: 0.25,
   },
 
-  revive: {
-    hpFraction: 0.6,
-    shockRadius: 6.0,
-    shockImpulse: 18,
-    invulnDuration: 2.0,
-  },
-
   menu: {
     orbitRadius: 6.5,
     orbitSpeed: 0.32,

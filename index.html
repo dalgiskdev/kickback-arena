@@ -537,50 +537,6 @@
         transform: scale(0.98);
       }
 
-      .hud-revive-btn {
-        min-width: clamp(170px, 42vw, 220px);
-        min-height: 36px;
-        padding: clamp(6px, 1.4vh, 10px) clamp(16px, 3vw, 24px);
-        border-radius: 999px;
-        border: 1px solid #7f9dff;
-        background: linear-gradient(135deg, #3d6bff, #6c4dff);
-        color: #ffffff;
-        font-family: inherit;
-        font-size: clamp(11px, 2vh, 14px);
-        font-weight: 900;
-        letter-spacing: 0.16em;
-        text-transform: uppercase;
-        cursor: pointer;
-        pointer-events: none;
-        box-shadow: 0 0 22px rgba(61, 107, 255, 0.42);
-        display: inline-flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 2px;
-      }
-
-      .hud-modal.visible .hud-revive-btn {
-        pointer-events: auto;
-      }
-
-      .hud-revive-btn.hidden {
-        display: none;
-      }
-
-      .hud-revive-main {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-      }
-
-      .hud-revive-sub {
-        font-size: 10px;
-        font-weight: 700;
-        letter-spacing: 0.12em;
-        opacity: 0.88;
-        text-transform: lowercase;
-      }
-
       .hud-toast {
         position: absolute;
         top: 34%;
@@ -894,23 +850,7 @@
   </head>
   <body>
     <div id="canvas-container"></div>
-    <div id="hud-root">
-      <button
-        id="btn-revive-continue"
-        class="hud-revive-btn hidden"
-        type="button"
-        tabindex="-1"
-      >
-        <span class="hud-revive-main">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="2" y="4" width="20" height="16" rx="3.5" stroke="#ffffff" stroke-width="2" />
-            <polygon points="10,8.5 16.5,12 10,15.5" fill="#ffffff" />
-          </svg>
-          <span>CONTINUE</span>
-        </span>
-        <span class="hud-revive-sub">watch a short ad</span>
-      </button>
-    </div>
+    <div id="hud-root"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

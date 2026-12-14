@@ -70,8 +70,6 @@ function bootstrap(): void {
   let isRestarting = false;
   let isAdBreak = false;
   let postAdCountdownTimer = 0;
-  let reviveUsedThisRun = false;
-  let reviveFailedOnGameOver = false;
 
   const cosmetics = new CosmeticsManager();
   const effects = new EffectsManager(arena.scene, arena.materials);
@@ -223,7 +221,6 @@ function bootstrap(): void {
     gameOverGraceTimer = 0;
     fireReleasedInGameOver = false;
     postAdCountdownTimer = 0;
-    reviveFailedOnGameOver = false;
     loop.resetAccumulator();
   };
 
@@ -275,7 +272,6 @@ function bootstrap(): void {
     audio.unlock();
     manualPaused = false;
     autoPaused = false;
-    reviveUsedThisRun = false;
     syncLoopPause();
     resetArenaEntities();
     runScoreOffset = startScore;
@@ -316,7 +312,6 @@ function bootstrap(): void {
       input.clearAll();
       loop.resetAccumulator();
       resetArenaEntities();
-      reviveUsedThisRun = false;
       cosmetics.startNewRun();
       postAdCountdownTimer = CFG.sdk.postAdCountdownDuration;
       loop.setExternalTimeScale(CFG.sdk.postAdSlowMoScale);
@@ -329,90 +324,6 @@ function bootstrap(): void {
       if (!autoPaused) {
         poki.gameplayStart();
       }
-    }
-  };
-
-  const attemptRewardedRevive = async (): Promise<void> => {
-    if (
-      gameState !== 'GAME_OVER' ||
-      reviveUsedThisRun ||
-      reviveFailedOnGameOver ||
-      isAdBreak ||
-      isRestarting
-    ) {
-      return;
-    }
-    isAdBreak = true;
-    manualPaused = false;
-    autoPaused = false;
-    syncLoopPause();
-    audio.setSkid(0);
-    audio.setAdMuted(true);
-
-    let rewarded = false;
-    try {
-      rewarded = await poki.rewardedBreak(() => {
-        audio.setAdMuted(true);
-      });
-    } finally {
-      audio.setAdMuted(false);
-      input.clearAll();
-      loop.resetAccumulator();
-      isAdBreak = false;
-      autoPaused = document.hidden;
-      syncLoopPause();
-    }
-
-    if (gameState !== 'GAME_OVER') {
-      return;
-    }
-
-    if (!rewarded) {
-      reviveFailedOnGameOver = true;
-      gameOverGraceTimer = CFG.player.restartGraceDelay;
-      fireReleasedInGameOver = false;
-      hud.hideReviveButton();
-      return;
-    }
-
-    reviveUsedThisRun = true;
-    reviveFailedOnGameOver = false;
-    dyingTimer = 0;
-    gameOverGraceTimer = 0;
-    fireReleasedInGameOver = false;
-    postAdCountdownTimer = 0;
-    loop.setExternalTimeScale(1);
-    player.revive(CFG.revive.hpFraction, CFG.revive.invulnDuration);
-    enemies.applyReviveShockwave(
-      player.body.x,
-      player.body.z,
-      CFG.revive.shockRadius,
-      CFG.revive.shockImpulse
-    );
-    effects.spawnShockwave(
-      player.body.x,
-      player.body.z,
-      CFG.revive.shockRadius,
-      0xffffff
-    );
-    effects.spawnMuzzleFlash(
-      player.body.x,
-      1.0,
-      player.body.z,
-      0xffffff,
-      3.0
-    );
-    audio.explosion();
-    gameState = 'PLAYING';
-    hud.transitionToPlayingFromRevive();
-    input.clearAll();
-    loop.resetAccumulator();
-    runProgress.runScore = Math.floor(getRunScore());
-    runProgress.activeWave = Math.max(1, waves.getCurrentWave());
-    selectedStartWave = runProgress.activeWave;
-    saveRunProgress(CFG.storage.runKey, runProgress);
-    if (!autoPaused) {
-      poki.gameplayStart();
     }
   };
 
@@ -461,7 +372,6 @@ function bootstrap(): void {
     }
     manualPaused = false;
     autoPaused = false;
-    reviveUsedThisRun = false;
     syncLoopPause();
     loop.setExternalTimeScale(1);
     resetArenaEntities();
@@ -518,9 +428,6 @@ function bootstrap(): void {
           return;
         }
         handleRestartTrigger();
-      },
-      onReviveClicked: () => {
-        void attemptRewardedRevive();
       },
       onMuteClicked: () => {
         toggleUserMute();
@@ -827,7 +734,6 @@ function bootstrap(): void {
     muted: audio.isMuted(),
     paused: false,
     restartReady: true,
-    reviveAvailable: false,
     countdownDigit: 0,
     crosshairStyle: cosmetics.getActiveCrosshair().id,
   };
@@ -1010,10 +916,6 @@ function bootstrap(): void {
       hudStateScratch.restartReady =
         gameState !== 'GAME_OVER' ||
         (gameOverGraceTimer <= 0 && fireReleasedInGameOver);
-      hudStateScratch.reviveAvailable =
-        gameState === 'GAME_OVER' &&
-        !reviveUsedThisRun &&
-        !reviveFailedOnGameOver;
       hudStateScratch.countdownDigit =
         gameState === 'PLAYING' && postAdCountdownTimer > 0
           ? Math.ceil(postAdCountdownTimer)
