@@ -149,7 +149,7 @@ export async function rewardedBreak(
         console.warn(e);
       }
     });
-    return Boolean(rewarded);
+    return rewarded === true;
   } catch (err) {
     console.warn('[Poki] rewardedBreak() failed or rejected', err);
     return false;

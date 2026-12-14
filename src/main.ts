@@ -400,6 +400,8 @@ function bootstrap(): void {
     audio.explosion();
     gameState = 'PLAYING';
     hud.transitionToPlayingFromRevive();
+    input.clearAll();
+    loop.resetAccumulator();
     runProgress.runScore = Math.floor(getRunScore());
     runProgress.activeWave = Math.max(1, waves.getCurrentWave());
     selectedStartWave = runProgress.activeWave;
