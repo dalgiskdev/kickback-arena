@@ -5,6 +5,7 @@ export const CFG = {
     unlocksKey: 'kickback.unlocks',
     selectionKey: 'kickback.sel',
     statsKey: 'kickback.stats',
+    runKey: 'kickback.run',
   },
 
   sdk: {
@@ -806,8 +807,8 @@ export const CFG = {
     samples: {
       shotgunUrl: './sfx/shotgun.mp3',
       minigunUrl: './sfx/minigun.mp3',
-      shotgunSampleGain: 0.32,
-      minigunSampleGain: 0.25,
+      shotgunSampleGain: 0.304,
+      minigunSampleGain: 0.2375,
       shotgunRateMin: 0.97,
       shotgunRateMax: 1.03,
       minigunRateMin: 0.94,

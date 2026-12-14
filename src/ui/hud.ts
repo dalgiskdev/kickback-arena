@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CFG } from '../config';
 import { detectTouchDevice } from '../core/input';
+import { RunCheckpoint } from '../core/storage';
 import { CosmeticCategory, CosmeticsManager } from '../game/cosmetics';
 import { Weapon, WeaponId } from '../game/weapons';
 
@@ -28,6 +29,7 @@ export interface HudCallbacks {
   onPauseClicked: () => void;
   onMenuClicked: () => void;
   onCosmeticSelected: (category: CosmeticCategory, id: string) => void;
+  onWaveSelected: (wave: number) => void;
 }
 
 export interface HudRenderState {
@@ -108,6 +110,11 @@ export class HudController {
 
   private readonly menuModalEl: HTMLDivElement;
   private readonly menuBestEl: HTMLDivElement;
+  private readonly wavesBtnEl: HTMLButtonElement;
+  private readonly wavesBadgeEl: HTMLSpanElement;
+  private readonly wavesDrawerEl: HTMLDivElement;
+  private wavesDrawerOpen = false;
+  private readonly onWaveSelected: (wave: number) => void;
 
   private readonly pauseModalEl: HTMLDivElement;
 
@@ -166,6 +173,7 @@ export class HudController {
     cosmetics: CosmeticsManager
   ) {
     this.isTouchDevice = detectTouchDevice();
+    this.onWaveSelected = callbacks.onWaveSelected;
     this.topbarEl = document.createElement('div');
     this.topbarEl.className = 'hud-topbar dimmed';
 
@@ -309,10 +317,60 @@ export class HudController {
     this.menuBestEl = document.createElement('div');
     this.menuBestEl.className = 'hud-sub-prompt';
     this.menuBestEl.textContent = 'BEST SCORE: 0';
+    const menuActionRow = document.createElement('div');
+    menuActionRow.style.display = 'flex';
+    menuActionRow.style.alignItems = 'center';
+    menuActionRow.style.justifyContent = 'center';
+    menuActionRow.style.gap = '10px';
+    menuActionRow.style.flexWrap = 'wrap';
+
     const startBtn = document.createElement('button');
     startBtn.className = 'hud-action-btn';
     startBtn.textContent = 'PLAY';
     makeUnfocusableButton(startBtn, () => callbacks.onStartClicked());
+    menuActionRow.appendChild(startBtn);
+
+    this.wavesBtnEl = document.createElement('button');
+    this.wavesBtnEl.className = 'hud-secondary-btn';
+    this.wavesBtnEl.style.display = 'inline-flex';
+    this.wavesBtnEl.style.alignItems = 'center';
+    this.wavesBtnEl.style.gap = '8px';
+    this.wavesBtnEl.style.minHeight = '40px';
+    this.wavesBtnEl.style.padding = '8px 14px';
+    const wavesLabel = document.createElement('span');
+    wavesLabel.textContent = 'WAVES';
+    this.wavesBadgeEl = document.createElement('span');
+    this.wavesBadgeEl.textContent = 'WAVE 1';
+    this.wavesBadgeEl.style.fontSize = '11px';
+    this.wavesBadgeEl.style.fontWeight = '900';
+    this.wavesBadgeEl.style.padding = '2px 7px';
+    this.wavesBadgeEl.style.borderRadius = '999px';
+    this.wavesBadgeEl.style.background = 'rgba(53, 240, 208, 0.2)';
+    this.wavesBadgeEl.style.color = '#35f0d0';
+    this.wavesBadgeEl.style.border = '1px solid rgba(53, 240, 208, 0.55)';
+    this.wavesBtnEl.appendChild(wavesLabel);
+    this.wavesBtnEl.appendChild(this.wavesBadgeEl);
+    makeUnfocusableButton(this.wavesBtnEl, () => {
+      this.setWavesDrawerOpen(!this.wavesDrawerOpen);
+    });
+    menuActionRow.appendChild(this.wavesBtnEl);
+
+    this.wavesDrawerEl = document.createElement('div');
+    this.wavesDrawerEl.style.display = 'none';
+    this.wavesDrawerEl.style.flexWrap = 'wrap';
+    this.wavesDrawerEl.style.justifyContent = 'center';
+    this.wavesDrawerEl.style.gap = '6px';
+    this.wavesDrawerEl.style.width = '100%';
+    this.wavesDrawerEl.style.maxWidth = '360px';
+    this.wavesDrawerEl.style.maxHeight = '112px';
+    this.wavesDrawerEl.style.overflowY = 'auto';
+    this.wavesDrawerEl.style.padding = '8px';
+    this.wavesDrawerEl.style.margin = '4px auto 0';
+    this.wavesDrawerEl.style.borderRadius = '10px';
+    this.wavesDrawerEl.style.background = 'rgba(6, 16, 28, 0.92)';
+    this.wavesDrawerEl.style.border = '1px solid rgba(53, 240, 208, 0.35)';
+    this.wavesDrawerEl.style.boxSizing = 'border-box';
+
     const startSub = document.createElement('div');
     startSub.className = 'hud-sub-prompt';
     startSub.textContent = this.isTouchDevice
@@ -323,7 +381,8 @@ export class HudController {
     this.menuModalEl.appendChild(menuTagline);
     this.menuModalEl.appendChild(menuControls);
     this.menuModalEl.appendChild(this.menuBestEl);
-    this.menuModalEl.appendChild(startBtn);
+    this.menuModalEl.appendChild(menuActionRow);
+    this.menuModalEl.appendChild(this.wavesDrawerEl);
     this.menuModalEl.appendChild(startSub);
 
     const cosmeticsStrip = document.createElement('div');
@@ -537,6 +596,47 @@ export class HudController {
         y: 0,
       });
     }
+  }
+
+  public refreshWaveSelector(
+    checkpoints: readonly RunCheckpoint[],
+    selectedWave: number
+  ): void {
+    this.wavesBadgeEl.textContent = `WAVE ${selectedWave}`;
+    this.wavesDrawerEl.textContent = '';
+
+    for (let i = 0; i < checkpoints.length; i++) {
+      const cp = checkpoints[i]!;
+      const btn = document.createElement('button');
+      const isSelected = cp.wave === selectedWave;
+      btn.textContent = `W${cp.wave}`;
+      btn.title = `Wave ${cp.wave} — Score ${cp.score}`;
+      btn.style.minWidth = '44px';
+      btn.style.minHeight = '34px';
+      btn.style.padding = '4px 10px';
+      btn.style.borderRadius = '8px';
+      btn.style.fontSize = '12px';
+      btn.style.fontWeight = '800';
+      btn.style.letterSpacing = '0.04em';
+      btn.style.cursor = 'pointer';
+      btn.style.color = isSelected ? '#071420' : '#d8f3ff';
+      btn.style.background = isSelected
+        ? '#35f0d0'
+        : 'rgba(18, 40, 60, 0.9)';
+      btn.style.border = isSelected
+        ? '1px solid #8affec'
+        : '1px solid rgba(53, 240, 208, 0.35)';
+      makeUnfocusableButton(btn, () => {
+        this.onWaveSelected(cp.wave);
+        this.setWavesDrawerOpen(false);
+      });
+      this.wavesDrawerEl.appendChild(btn);
+    }
+  }
+
+  private setWavesDrawerOpen(open: boolean): void {
+    this.wavesDrawerOpen = open;
+    this.wavesDrawerEl.style.display = open ? 'flex' : 'none';
   }
 
   public refreshCosmetics(cosmetics: CosmeticsManager): void {
@@ -801,6 +901,9 @@ export class HudController {
     if (s.gameState !== this.lastGameState) {
       this.lastGameState = s.gameState;
       this.menuModalEl.classList.toggle('visible', s.gameState === 'MENU');
+      if (s.gameState !== 'MENU') {
+        this.setWavesDrawerOpen(false);
+      }
       this.topbarEl.classList.toggle(
         'dimmed',
         s.gameState === 'BOOT' || s.gameState === 'MENU'

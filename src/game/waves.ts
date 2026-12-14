@@ -167,11 +167,18 @@ export class WaveDirector {
   }
 
   public startFromWaveOne(): void {
+    this.startFromWave(1, false);
+  }
+
+  public startFromWave(wave: number, withMilestoneGrace = false): void {
+    const clampedWave = Math.max(1, Math.floor(wave));
     this.clearTelegraphs();
     this.spawnQueue.length = 0;
-    this.currentWave = 0;
+    this.currentWave = clampedWave - 1;
     this.lastSectorIndex = -1;
-    this.pendingGraceTelegraph = 0;
+    this.pendingGraceTelegraph = withMilestoneGrace
+      ? CFG.waves.milestoneGrace
+      : 0;
     this.activeWaveTelegraphDuration = CFG.waves.spawnTelegraph;
     this.activeSpawnCadence = CFG.waves.spawnCadence;
     this.enterInterWave();
@@ -183,6 +190,9 @@ export class WaveDirector {
   }
 
   public getCurrentWave(): number {
+    if (this.phase === 'interwave') {
+      return Math.max(1, this.currentWave + 1);
+    }
     return Math.max(1, this.currentWave);
   }
 

@@ -2,7 +2,15 @@ import { CFG } from './config';
 import { SynthAudio } from './audio/synth';
 import { HybridInputProvider, InputProvider } from './core/input';
 import { FixedLoop } from './core/loop';
-import { loadNumber, safeSetItem } from './core/storage';
+import {
+  clearRunProgress,
+  createDefaultRunProgress,
+  loadNumber,
+  loadRunProgress,
+  RunProgress,
+  safeSetItem,
+  saveRunProgress,
+} from './core/storage';
 import { CosmeticsManager } from './game/cosmetics';
 import { EnemyManager } from './game/enemies';
 import { MineManager } from './game/mines';
@@ -46,6 +54,9 @@ function bootstrap(): void {
 
   const audio = new SynthAudio();
   let bestScore = loadBestScore();
+  let runProgress: RunProgress = loadRunProgress(CFG.storage.runKey);
+  let selectedStartWave = runProgress.activeWave;
+  let runScoreOffset = 0;
   let gameState: GameLifecycleState = 'BOOT';
   let firstFrameRendered = false;
   let dyingTimer = 0;
@@ -137,6 +148,45 @@ function bootstrap(): void {
     loop.setPaused(manualPaused || autoPaused || isRestarting || isAdBreak);
   };
 
+  const getRunScore = (): number => runScoreOffset + scoring.getScore();
+
+  const getCheckpointScore = (wave: number): number => {
+    for (let i = 0; i < runProgress.checkpoints.length; i++) {
+      const cp = runProgress.checkpoints[i]!;
+      if (cp.wave === wave) {
+        return cp.score;
+      }
+    }
+    return 0;
+  };
+
+  const upsertRunCheckpoint = (
+    wave: number,
+    score: number,
+    pendingMilestoneBreak: boolean
+  ): void => {
+    const cleanWave = Math.max(1, Math.floor(wave));
+    const cleanScore = Math.max(0, Math.floor(score));
+    let found = false;
+    for (let i = 0; i < runProgress.checkpoints.length; i++) {
+      const cp = runProgress.checkpoints[i]!;
+      if (cp.wave === cleanWave) {
+        cp.score = cleanScore;
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      runProgress.checkpoints.push({ wave: cleanWave, score: cleanScore });
+      runProgress.checkpoints.sort((a, b) => a.wave - b.wave);
+    }
+    runProgress.activeWave = cleanWave;
+    runProgress.pendingMilestoneBreak = pendingMilestoneBreak;
+    selectedStartWave = cleanWave;
+    saveRunProgress(CFG.storage.runKey, runProgress);
+    hud.refreshWaveSelector(runProgress.checkpoints, selectedStartWave);
+  };
+
   const toggleUserMute = (): void => {
     if (isRestarting || isAdBreak || audio.isAdMuted()) {
       return;
@@ -173,6 +223,7 @@ function bootstrap(): void {
     pickups.reset();
     effects.clearAll();
     scoring.reset();
+    runScoreOffset = 0;
     hud.clearTransientBanners();
     arenaCamera.reset(0, 0);
     audio.setSkid(0);
@@ -195,6 +246,68 @@ function bootstrap(): void {
     gameState = 'PLAYING';
     waves.startFromWaveOne();
     poki.gameplayStart();
+  };
+
+  const runPendingMilestoneBreakOnResume = async (
+    targetWave: number
+  ): Promise<void> => {
+    if (isAdBreak || isRestarting) {
+      return;
+    }
+    isAdBreak = true;
+    manualPaused = false;
+    autoPaused = false;
+    syncLoopPause();
+    audio.setSkid(0);
+    poki.gameplayStop();
+    audio.setAdMuted(true);
+
+    try {
+      await poki.commercialBreak(() => {
+        audio.setAdMuted(true);
+      });
+    } finally {
+      audio.setAdMuted(false);
+      input.clearAll();
+      loop.resetAccumulator();
+      manualPaused = false;
+      autoPaused = document.hidden;
+      isAdBreak = false;
+      syncLoopPause();
+      runProgress.pendingMilestoneBreak = false;
+      saveRunProgress(CFG.storage.runKey, runProgress);
+      if (gameState === 'PLAYING') {
+        waves.startFromWave(targetWave, true);
+        if (!autoPaused) {
+          poki.gameplayStart();
+        }
+      }
+    }
+  };
+
+  const startRunFromSelection = (): void => {
+    const startWave = selectedStartWave;
+    const startScore = getCheckpointScore(startWave);
+    const needsPendingMilestoneBreak =
+      runProgress.pendingMilestoneBreak &&
+      startWave === runProgress.activeWave;
+
+    audio.unlock();
+    manualPaused = false;
+    autoPaused = false;
+    reviveUsedThisRun = false;
+    syncLoopPause();
+    resetArenaEntities();
+    runScoreOffset = startScore;
+    cosmetics.startNewRun();
+    gameState = 'PLAYING';
+
+    if (needsPendingMilestoneBreak) {
+      void runPendingMilestoneBreakOnResume(startWave);
+    } else {
+      waves.startFromWave(startWave, false);
+      poki.gameplayStart();
+    }
   };
 
   const restartAfterDeath = async (): Promise<void> => {
@@ -293,6 +406,7 @@ function bootstrap(): void {
     );
     audio.explosion();
     gameState = 'PLAYING';
+    upsertRunCheckpoint(waves.getCurrentWave(), getRunScore(), false);
     if (!autoPaused) {
       poki.gameplayStart();
     }
@@ -322,6 +436,8 @@ function bootstrap(): void {
       autoPaused = document.hidden;
       isAdBreak = false;
       syncLoopPause();
+      runProgress.pendingMilestoneBreak = false;
+      saveRunProgress(CFG.storage.runKey, runProgress);
       if (gameState === 'PLAYING') {
         waves.resumeAfterMilestoneBreak();
         if (!autoPaused) {
@@ -343,6 +459,8 @@ function bootstrap(): void {
     loop.setExternalTimeScale(1);
     resetArenaEntities();
     input.clearAll();
+    selectedStartWave = runProgress.activeWave;
+    hud.refreshWaveSelector(runProgress.checkpoints, selectedStartWave);
     hud.refreshCosmetics(cosmetics);
     gameState = 'MENU';
   };
@@ -359,7 +477,7 @@ function bootstrap(): void {
       startFreshRun();
     } else if (gameState === 'MENU') {
       audio.uiClick();
-      startFreshRun();
+      startRunFromSelection();
     }
   };
 
@@ -369,7 +487,7 @@ function bootstrap(): void {
       onStartClicked: () => {
         if (gameState === 'MENU' && !isRestarting && !isAdBreak) {
           audio.uiClick();
-          startFreshRun();
+          startRunFromSelection();
         }
       },
       onRestartClicked: () => {
@@ -404,9 +522,15 @@ function bootstrap(): void {
           hud.refreshCosmetics(cosmetics);
         }
       },
+      onWaveSelected: (wave) => {
+        audio.uiClick();
+        selectedStartWave = wave;
+        hud.refreshWaveSelector(runProgress.checkpoints, selectedStartWave);
+      },
     },
     cosmetics
   );
+  hud.refreshWaveSelector(runProgress.checkpoints, selectedStartWave);
 
   cosmetics.onUnlocked.on((ev) => {
     hud.enqueueUnlockToast(ev.label);
@@ -461,8 +585,9 @@ function bootstrap(): void {
   });
 
   scoring.onChanged.on((snap) => {
-    if (snap.score > bestScore) {
-      bestScore = snap.score;
+    const total = runScoreOffset + snap.score;
+    if (total > bestScore) {
+      bestScore = total;
       saveBestScore(bestScore);
     }
   });
@@ -488,10 +613,14 @@ function bootstrap(): void {
     );
 
     if (!player.alive) {
-      if (scoring.getScore() > bestScore) {
-        bestScore = scoring.getScore();
+      if (getRunScore() > bestScore) {
+        bestScore = getRunScore();
         saveBestScore(bestScore);
       }
+      clearRunProgress(CFG.storage.runKey);
+      runProgress = createDefaultRunProgress();
+      selectedStartWave = 1;
+      hud.refreshWaveSelector(runProgress.checkpoints, selectedStartWave);
       poki.gameplayStop();
       effects.spawnExplosion(player.body.x, player.body.z, 3.8);
       audio.setSkid(0);
@@ -561,6 +690,7 @@ function bootstrap(): void {
 
   waves.onWaveBanner.on((ev) => {
     if (gameState === 'PLAYING') {
+      upsertRunCheckpoint(ev.wave, getRunScore(), false);
       cosmetics.recordWaveReached(ev.wave);
       enemies.setSniperTelegraphDuration(waves.getActiveSniperTelegraphSec());
       const title = ev.isElite ? `ELITE WAVE ${ev.wave}` : `WAVE ${ev.wave}`;
@@ -585,7 +715,8 @@ function bootstrap(): void {
     );
   });
 
-  waves.onMilestoneBreak.on(() => {
+  waves.onMilestoneBreak.on((clearedWave) => {
+    upsertRunCheckpoint(clearedWave + 1, getRunScore(), true);
     void runMilestoneAdBreak();
   });
 
@@ -709,7 +840,7 @@ function bootstrap(): void {
         if (gameState === 'MENU') {
           if (actions.confirmPressed || actions.restart) {
             audio.uiClick();
-            startFreshRun();
+            startRunFromSelection();
           }
         } else if (gameState === 'PLAYING') {
           if (actions.togglePause) {
@@ -838,7 +969,7 @@ function bootstrap(): void {
       hudStateScratch.shotsFired = player.shotsFired;
       hudStateScratch.wave = waves.getCurrentWave();
       hudStateScratch.hostiles = waves.getRemainingHostiles(enemies);
-      hudStateScratch.score = scoring.getScore();
+      hudStateScratch.score = getRunScore();
       hudStateScratch.bestScore = bestScore;
       hudStateScratch.chain = scoring.getChain();
       hudStateScratch.multiplier = scoring.getMultiplier();
