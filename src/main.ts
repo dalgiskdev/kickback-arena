@@ -937,6 +937,7 @@ function bootstrap(): void {
     },
   });
 
+  arena.warmup(arenaCamera.camera);
   loop.start();
 }
 

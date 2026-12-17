@@ -95,7 +95,6 @@ const LOW_HP_THRESHOLD_RATIO = 0.32;
 const HP_BLOCKS = 5;
 const NDC_HALF = 0.5;
 const POPUP_WORLD_Y = 1.6;
-const PERCENT = 100;
 
 interface LayoutRect {
   left: number;
@@ -183,10 +182,24 @@ function clampDisplacementToBounds(
   return { dx: nextDx, dy: nextDy };
 }
 
-function resetAvoidVars(el: HTMLElement): void {
-  el.style.setProperty('--avoid-x', '0px');
-  el.style.setProperty('--avoid-y', '0px');
-  el.style.setProperty('--avoid-scale', '1');
+function setStyleVarIfChanged(
+  el: HTMLElement,
+  prop: string,
+  value: string
+): boolean {
+  if (el.style.getPropertyValue(prop) === value) {
+    return false;
+  }
+  el.style.setProperty(prop, value);
+  return true;
+}
+
+function resetAvoidVars(el: HTMLElement): boolean {
+  let changed = false;
+  if (setStyleVarIfChanged(el, '--avoid-x', '0px')) changed = true;
+  if (setStyleVarIfChanged(el, '--avoid-y', '0px')) changed = true;
+  if (setStyleVarIfChanged(el, '--avoid-scale', '1')) changed = true;
+  return changed;
 }
 
 export class HudController {
@@ -244,6 +257,7 @@ export class HudController {
 
   private readonly floatingPool: FloatingTextSlot[] = [];
   private floatingCursor = 0;
+  private activeFloatingCount = 0;
   private readonly projScratch = new THREE.Vector3();
 
   private waveBannerTimer = 0;
@@ -257,21 +271,34 @@ export class HudController {
   private lastCrosshairStyle = 'circle';
   private lastCooldownState = false;
   private lastCrosshairHidden = false;
+  private lastCrosshairX = Number.NaN;
+  private lastCrosshairY = Number.NaN;
   private lastWeaponId: WeaponId = 'shotgun';
   private lastAmmo = -1;
+  private lastWeaponStrLen = -1;
   private lastHpInt = -1;
   private lastScore = -1;
   private lastScoreLen = -1;
   private lastBestScore = -1;
+  private lastBestScoreLen = -1;
   private lastWave = -1;
   private lastHostiles = -1;
+  private lastWaveStrLen = -1;
   private lastChain = -1;
   private lastMultiplier = 1;
+  private lastComboVisible = false;
+  private lastComboStrLen = -1;
+  private lastComboRatioQuant = -1;
+  private comboPopAlt = false;
   private hintHidden = false;
   private layoutDirty = true;
   private resizeRafId = 0;
+  private viewportW = Math.max(window.innerWidth, 1);
+  private viewportH = Math.max(window.innerHeight, 1);
 
   private readonly handleViewportResize = (): void => {
+    this.viewportW = Math.max(window.innerWidth, 1);
+    this.viewportH = Math.max(window.innerHeight, 1);
     this.syncDeviceProfile();
     this.layoutDirty = true;
     if (this.resizeRafId === 0) {
@@ -670,15 +697,7 @@ export class HudController {
 
     for (let i = 0; i < CFG.pools.floatingTexts; i++) {
       const el = document.createElement('div');
-      el.style.position = 'fixed';
-      el.style.top = '0';
-      el.style.left = '0';
-      el.style.display = 'none';
-      el.style.pointerEvents = 'none';
-      el.style.fontWeight = '900';
-      el.style.fontSize = '15px';
-      el.style.letterSpacing = '0.06em';
-      el.style.textShadow = '0 2px 6px rgba(0,0,0,0.9)';
+      el.className = 'hud-floating-text';
       root.appendChild(el);
       this.floatingPool.push({
         active: false,
@@ -688,6 +707,26 @@ export class HudController {
         x: 0,
         y: 0,
       });
+    }
+
+    const avoidTargets: readonly HTMLElement[] = [
+      this.leftStackEl,
+      this.rightStackEl,
+      this.weaponPillEl,
+      this.controlsEl,
+      this.waveSubEl,
+      this.comboBoxEl,
+      this.countdownEl,
+      this.waveBannerEl,
+      this.toastEl,
+      this.hintEl,
+      this.unlockStackEl,
+      this.menuModalEl,
+      this.pauseModalEl,
+      this.gameOverModalEl,
+    ];
+    for (let i = 0; i < avoidTargets.length; i++) {
+      avoidTargets[i]!.classList.add('hud-avoid-target');
     }
 
     this.syncDeviceProfile();
@@ -730,11 +769,16 @@ export class HudController {
     this.layoutDirty = true;
   }
 
-  private setWavesDrawerOpen(open: boolean): void {
+  private setWavesDrawerOpen(open: boolean, resolveNow = true): void {
+    if (this.wavesDrawerOpen === open) {
+      return;
+    }
     this.wavesDrawerOpen = open;
     this.wavesDrawerEl.style.display = open ? 'flex' : 'none';
     this.layoutDirty = true;
-    this.resolveLayoutOverlaps();
+    if (resolveNow) {
+      this.resolveLayoutOverlaps();
+    }
   }
 
   public refreshCosmetics(cosmetics: CosmeticsManager): void {
@@ -798,8 +842,8 @@ export class HudController {
   ): void {
     this.projScratch.set(worldX, POPUP_WORLD_Y, worldZ);
     this.projScratch.project(camera);
-    const sx = (this.projScratch.x * NDC_HALF + NDC_HALF) * window.innerWidth;
-    const sy = (-this.projScratch.y * NDC_HALF + NDC_HALF) * window.innerHeight;
+    const sx = (this.projScratch.x * NDC_HALF + NDC_HALF) * this.viewportW;
+    const sy = (-this.projScratch.y * NDC_HALF + NDC_HALF) * this.viewportH;
     this.spawnFloatingText(
       text,
       sx,
@@ -819,6 +863,9 @@ export class HudController {
     const slot = this.floatingPool[this.floatingCursor];
     if (!slot) return;
     this.floatingCursor = (this.floatingCursor + 1) % this.floatingPool.length;
+    if (!slot.active) {
+      this.activeFloatingCount++;
+    }
     slot.active = true;
     slot.age = 0;
     slot.maxLife = durationSec;
@@ -827,8 +874,8 @@ export class HudController {
     slot.el.textContent = text;
     slot.el.style.color = colorCss;
     slot.el.style.opacity = '1';
-    slot.el.style.display = 'block';
-    slot.el.style.transform = `translate3d(${screenX}px, ${screenY}px, 0)`;
+    slot.el.style.visibility = 'visible';
+    slot.el.style.transform = `translate3d(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px, 0)`;
   }
 
   public clearTransientBanners(): void {
@@ -837,11 +884,14 @@ export class HudController {
     this.waveBannerEl.classList.remove('visible');
     this.toastEl.classList.remove('visible');
     this.layoutDirty = true;
-    for (let i = 0; i < this.floatingPool.length; i++) {
-      const f = this.floatingPool[i];
-      if (!f) continue;
-      f.active = false;
-      f.el.style.display = 'none';
+    if (this.activeFloatingCount > 0) {
+      for (let i = 0; i < this.floatingPool.length; i++) {
+        const f = this.floatingPool[i];
+        if (!f || !f.active) continue;
+        f.active = false;
+        f.el.style.visibility = 'hidden';
+      }
+      this.activeFloatingCount = 0;
     }
   }
 
@@ -859,7 +909,12 @@ export class HudController {
       document.body.classList.toggle('ui-cursor', hideCrosshair);
     }
 
-    if (!hideCrosshair) {
+    if (
+      !hideCrosshair &&
+      (s.screenX !== this.lastCrosshairX || s.screenY !== this.lastCrosshairY)
+    ) {
+      this.lastCrosshairX = s.screenX;
+      this.lastCrosshairY = s.screenY;
       this.crosshairEl.style.transform = `translate3d(${s.screenX}px, ${s.screenY}px, 0)`;
     }
 
@@ -889,15 +944,23 @@ export class HudController {
     const wId = s.weapon.id;
     const ammoVal = Number.isFinite(s.weapon.ammo) ? s.weapon.ammo : -999;
     if (wId !== this.lastWeaponId || ammoVal !== this.lastAmmo) {
+      const weaponChanged = wId !== this.lastWeaponId;
       this.lastWeaponId = wId;
       this.lastAmmo = ammoVal;
       const ammoStr = Number.isFinite(s.weapon.ammo)
         ? `${s.weapon.ammo}`
         : '∞';
-      this.weaponPillEl.textContent = `${s.weapon.name} ${ammoStr}`;
-      this.weaponPillEl.classList.toggle('weapon-minigun', wId === 'minigun');
-      this.weaponPillEl.classList.toggle('weapon-railgun', wId === 'railgun');
-      this.layoutDirty = true;
+      const pillText = `${s.weapon.name} ${ammoStr}`;
+      this.weaponPillEl.textContent = pillText;
+      if (weaponChanged) {
+        this.weaponPillEl.classList.toggle('weapon-minigun', wId === 'minigun');
+        this.weaponPillEl.classList.toggle('weapon-railgun', wId === 'railgun');
+        this.layoutDirty = true;
+      }
+      if (pillText.length !== this.lastWeaponStrLen) {
+        this.lastWeaponStrLen = pillText.length;
+        this.layoutDirty = true;
+      }
     }
 
     if (s.score !== this.lastScore) {
@@ -912,24 +975,42 @@ export class HudController {
 
     if (s.bestScore !== this.lastBestScore) {
       this.lastBestScore = s.bestScore;
-      this.bestSubEl.textContent = `BEST ${s.bestScore}`;
-      this.menuBestEl.textContent = `BEST ${s.bestScore}`;
-      this.layoutDirty = true;
+      const bestStr = `BEST ${s.bestScore}`;
+      this.bestSubEl.textContent = bestStr;
+      this.menuBestEl.textContent = bestStr;
+      if (bestStr.length !== this.lastBestScoreLen) {
+        this.lastBestScoreLen = bestStr.length;
+        this.layoutDirty = true;
+      }
     }
 
     if (s.wave !== this.lastWave || s.hostiles !== this.lastHostiles) {
+      const waveChanged = s.wave !== this.lastWave;
       this.lastWave = s.wave;
       this.lastHostiles = s.hostiles;
-      this.waveSubEl.textContent = `WAVE ${s.wave} · FOES ${s.hostiles}`;
-      this.layoutDirty = true;
+      const waveText = `WAVE ${s.wave} · FOES ${s.hostiles}`;
+      this.waveSubEl.textContent = waveText;
+      if (waveChanged || waveText.length !== this.lastWaveStrLen) {
+        this.lastWaveStrLen = waveText.length;
+        this.layoutDirty = true;
+      }
     }
 
     if (s.chain !== this.lastChain) {
       this.lastChain = s.chain;
       const showCombo = s.chain >= 2;
-      this.comboBoxEl.classList.toggle('visible', showCombo);
+      if (showCombo !== this.lastComboVisible) {
+        this.lastComboVisible = showCombo;
+        this.comboBoxEl.classList.toggle('visible', showCombo);
+        this.layoutDirty = true;
+      }
       if (showCombo) {
-        this.comboTextEl.textContent = `x${s.multiplier} COMBO · ${s.chain}`;
+        const comboText = `x${s.multiplier} COMBO · ${s.chain}`;
+        this.comboTextEl.textContent = comboText;
+        if (comboText.length !== this.lastComboStrLen) {
+          this.lastComboStrLen = comboText.length;
+          this.layoutDirty = true;
+        }
         this.comboBoxEl.classList.toggle('tier-white', s.multiplier === 2);
         this.comboBoxEl.classList.toggle(
           'tier-cyan',
@@ -941,16 +1022,23 @@ export class HudController {
         );
         this.comboBoxEl.classList.toggle('tier-magenta', s.multiplier >= 8);
         if (s.multiplier > this.lastMultiplier || s.chain >= 2) {
-          this.comboBoxEl.classList.remove('pop');
-          void this.comboBoxEl.offsetWidth;
-          this.comboBoxEl.classList.add('pop');
+          // Alternate keyframes to restart pop animation without forcing a layout reflow
+          this.comboPopAlt = !this.comboPopAlt;
+          this.comboBoxEl.classList.toggle('pop', !this.comboPopAlt);
+          this.comboBoxEl.classList.toggle('pop-alt', this.comboPopAlt);
         }
+      } else {
+        this.lastComboRatioQuant = -1;
       }
       this.lastMultiplier = s.multiplier;
-      this.layoutDirty = true;
     }
     if (s.chain >= 2) {
-      this.comboFillEl.style.width = `${(s.comboRatio * PERCENT).toFixed(1)}%`;
+      const clampedRatio = Math.max(0, Math.min(1, s.comboRatio));
+      const quant = Math.round(clampedRatio * 200);
+      if (quant !== this.lastComboRatioQuant) {
+        this.lastComboRatioQuant = quant;
+        this.comboFillEl.style.transform = `scaleX(${(quant * 0.005).toFixed(3)})`;
+      }
     }
 
     const shouldShowHint =
@@ -1007,7 +1095,7 @@ export class HudController {
       this.lastGameState = s.gameState;
       this.menuModalEl.classList.toggle('visible', s.gameState === 'MENU');
       if (s.gameState !== 'MENU') {
-        this.setWavesDrawerOpen(false);
+        this.setWavesDrawerOpen(false, false);
       }
       const hideTopbar = s.gameState === 'BOOT' || s.gameState === 'MENU';
       this.topbarEl.classList.toggle('menu-hidden', hideTopbar);
@@ -1062,20 +1150,23 @@ export class HudController {
       this.flushUnlockQueue();
     }
 
-    for (let i = 0; i < this.floatingPool.length; i++) {
-      const slot = this.floatingPool[i];
-      if (!slot || !slot.active) {
-        continue;
-      }
-      slot.age += s.frameDt;
-      if (slot.age >= slot.maxLife) {
-        slot.active = false;
-        slot.el.style.display = 'none';
-      } else {
-        slot.y -= CFG.juice.floatingTextRiseSpeedPx * s.frameDt;
-        const opacity = Math.max(0, 1 - slot.age / slot.maxLife);
-        slot.el.style.opacity = opacity.toFixed(2);
-        slot.el.style.transform = `translate3d(${slot.x}px, ${slot.y}px, 0)`;
+    if (this.activeFloatingCount > 0) {
+      for (let i = 0; i < this.floatingPool.length; i++) {
+        const slot = this.floatingPool[i];
+        if (!slot || !slot.active) {
+          continue;
+        }
+        slot.age += s.frameDt;
+        if (slot.age >= slot.maxLife) {
+          slot.active = false;
+          this.activeFloatingCount = Math.max(0, this.activeFloatingCount - 1);
+          slot.el.style.visibility = 'hidden';
+        } else {
+          slot.y -= CFG.juice.floatingTextRiseSpeedPx * s.frameDt;
+          const opacity = Math.max(0, 1 - slot.age / slot.maxLife);
+          slot.el.style.opacity = opacity.toFixed(2);
+          slot.el.style.transform = `translate3d(${slot.x.toFixed(1)}px, ${slot.y.toFixed(1)}px, 0)`;
+        }
       }
     }
 
@@ -1143,7 +1234,6 @@ export class HudController {
     this.rootEl.classList.add('hud-measuring');
     try {
       this.runLayoutAvoidancePass(rootRect);
-      void this.rootEl.offsetWidth;
     } finally {
       this.rootEl.classList.remove('hud-measuring');
     }
@@ -1162,7 +1252,7 @@ export class HudController {
     };
 
     // Reset all dynamic avoidance transforms before measuring natural layout
-    this.rootEl.style.setProperty('--topbar-scale', '1');
+    setStyleVarIfChanged(this.rootEl, '--topbar-scale', '1');
     resetAvoidVars(this.leftStackEl);
     resetAvoidVars(this.rightStackEl);
     resetAvoidVars(this.weaponPillEl);

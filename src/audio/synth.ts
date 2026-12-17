@@ -31,6 +31,9 @@ export class SynthAudio {
   private minigunBuffer: AudioBuffer | null = null;
   private samplesLoadStarted = false;
   private readonly activeMinigunSources: AudioBufferSourceNode[] = [];
+  private lastHitTime = -1;
+  private lastBounceTime = -1;
+  private lastSkidTarget = -1;
 
   public constructor() {
     this.userMuted = loadBool(CFG.storage.mutedKey, false);
@@ -70,6 +73,7 @@ export class SynthAudio {
       if (this.skidGain) {
         this.skidGain.gain.cancelScheduledValues(now);
         this.skidGain.gain.setValueAtTime(0, now);
+        this.lastSkidTarget = 0;
       }
       try {
         void this.ctx.suspend().catch(() => {
@@ -96,6 +100,7 @@ export class SynthAudio {
       if (this.userMuted && this.skidGain) {
         this.skidGain.gain.cancelScheduledValues(now);
         this.skidGain.gain.setValueAtTime(0, now);
+        this.lastSkidTarget = 0;
       }
     }
   }
@@ -116,6 +121,7 @@ export class SynthAudio {
     if (muted && this.skidGain) {
       this.skidGain.gain.cancelScheduledValues(now);
       this.skidGain.gain.setValueAtTime(0, now);
+      this.lastSkidTarget = 0;
     }
 
     if (this.adMuted) {
@@ -412,6 +418,14 @@ export class SynthAudio {
     }
 
     const now = ctx.currentTime;
+    if (
+      this.lastHitTime >= 0 &&
+      now - this.lastHitTime < CFG.audio.hitMinIntervalSec
+    ) {
+      return;
+    }
+    this.lastHitTime = now;
+
     const cfg = CFG.audio.hit;
     const scale = Math.min(1, Math.max(cfg.minScale, dmg / cfg.refDamage));
 
@@ -593,6 +607,14 @@ export class SynthAudio {
     }
 
     const now = ctx.currentTime;
+    if (
+      this.lastBounceTime >= 0 &&
+      now - this.lastBounceTime < CFG.audio.bounceMinIntervalSec
+    ) {
+      return;
+    }
+    this.lastBounceTime = now;
+
     const cfg = CFG.audio.bounce;
 
     const osc = ctx.createOscillator();
@@ -637,6 +659,13 @@ export class SynthAudio {
       return;
     }
     const target = Math.min(CFG.audio.skid.maxGain, Math.max(0, intensity));
+    if (
+      this.lastSkidTarget >= 0 &&
+      Math.abs(target - this.lastSkidTarget) < CFG.audio.skidMinDelta
+    ) {
+      return;
+    }
+    this.lastSkidTarget = target;
     this.skidGain.gain.setTargetAtTime(
       target,
       this.ctx.currentTime,
@@ -751,8 +780,13 @@ export class SynthAudio {
       const sampleCount = Math.floor(ctx.sampleRate * CFG.audio.noiseBufferSeconds);
       const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
       const channel = buffer.getChannelData(0);
+      let seed = 0x6d2b79f5;
+      const invMax = NOISE_SPAN / 4294967295;
       for (let i = 0; i < sampleCount; i++) {
-        channel[i] = NOISE_MIN + Math.random() * NOISE_SPAN;
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        channel[i] = NOISE_MIN + (seed >>> 0) * invMax;
       }
       this.noiseBuffer = buffer;
 

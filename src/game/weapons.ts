@@ -78,16 +78,14 @@ const HALF = 0.5;
 
 export class BulletPool {
   public readonly slots: BulletSlot[] = [];
+  private readonly slotR: Float32Array;
+  private readonly slotG: Float32Array;
+  private readonly slotB: Float32Array;
   private readonly instancedMesh: THREE.InstancedMesh;
   private cursor = 0;
+  private activeCount = 0;
 
-  private readonly dummyMatrix = new THREE.Matrix4();
-  private readonly dummyPos = new THREE.Vector3();
-  private readonly dummyQuat = new THREE.Quaternion();
-  private readonly dummyScale = new THREE.Vector3();
   private readonly dummyColor = new THREE.Color();
-  private readonly yAxis = new THREE.Vector3(0, 1, 0);
-  private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
   public constructor(scene: THREE.Scene, materials: SharedMaterials) {
     const count = CFG.pools.bullets;
@@ -96,7 +94,12 @@ export class BulletPool {
     this.instancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.instancedMesh.frustumCulled = false;
 
+    this.slotR = new Float32Array(count);
+    this.slotG = new Float32Array(count);
+    this.slotB = new Float32Array(count);
+
     const defaultColor = new THREE.Color(CFG.art.shotgunPelletColor);
+    const zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < count; i++) {
       this.slots.push({
         active: false,
@@ -114,29 +117,40 @@ export class BulletPool {
         life: 0,
         colorHex: CFG.art.shotgunPelletColor,
       });
-      this.instancedMesh.setMatrixAt(i, this.zeroMatrix);
+      this.slotR[i] = defaultColor.r;
+      this.slotG[i] = defaultColor.g;
+      this.slotB[i] = defaultColor.b;
+      this.instancedMesh.setMatrixAt(i, zeroMatrix);
       this.instancedMesh.setColorAt(i, defaultColor);
     }
     this.instancedMesh.instanceMatrix.needsUpdate = true;
     if (this.instancedMesh.instanceColor) {
+      this.instancedMesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
       this.instancedMesh.instanceColor.needsUpdate = true;
     }
+    this.instancedMesh.count = 0;
+    this.instancedMesh.visible = false;
     scene.add(this.instancedMesh);
+  }
+
+  public getActiveCount(): number {
+    return this.activeCount;
   }
 
   public clearAll(): void {
     for (let i = 0; i < this.slots.length; i++) {
       this.slots[i]!.active = false;
-      this.instancedMesh.setMatrixAt(i, this.zeroMatrix);
     }
-    this.instancedMesh.instanceMatrix.needsUpdate = true;
+    this.activeCount = 0;
+    this.instancedMesh.count = 0;
+    this.instancedMesh.visible = false;
   }
 
   public deactivateSlot(index: number): void {
     const slot = this.slots[index];
     if (slot && slot.active) {
       slot.active = false;
-      this.instancedMesh.setMatrixAt(index, this.zeroMatrix);
+      this.activeCount = Math.max(0, this.activeCount - 1);
     }
   }
 
@@ -157,6 +171,9 @@ export class BulletPool {
     this.cursor = (this.cursor + 1) % this.slots.length;
 
     const b = this.slots[idx]!;
+    if (!b.active) {
+      this.activeCount++;
+    }
     b.active = true;
     b.owner = owner;
     b.x = x;
@@ -173,10 +190,9 @@ export class BulletPool {
     b.colorHex = colorHex;
 
     this.dummyColor.setHex(colorHex);
-    this.instancedMesh.setColorAt(idx, this.dummyColor);
-    if (this.instancedMesh.instanceColor) {
-      this.instancedMesh.instanceColor.needsUpdate = true;
-    }
+    this.slotR[idx] = this.dummyColor.r;
+    this.slotG[idx] = this.dummyColor.g;
+    this.slotB[idx] = this.dummyColor.b;
   }
 
   public fixedUpdate(
@@ -184,6 +200,9 @@ export class BulletPool {
     walls: readonly WallSegment[],
     effects: EffectsManager
   ): void {
+    if (this.activeCount === 0) {
+      return;
+    }
     const wallCount = walls.length;
     for (let i = 0; i < this.slots.length; i++) {
       const b = this.slots[i]!;
@@ -199,7 +218,7 @@ export class BulletPool {
 
       if (b.life <= 0) {
         b.active = false;
-        this.instancedMesh.setMatrixAt(i, this.zeroMatrix);
+        this.activeCount = Math.max(0, this.activeCount - 1);
         continue;
       }
 
@@ -211,7 +230,7 @@ export class BulletPool {
         if (signedInward <= b.radius) {
           effects.spawnWallSparks(b.x, b.y, b.z, wall.nx, wall.nz, b.colorHex);
           b.active = false;
-          this.instancedMesh.setMatrixAt(i, this.zeroMatrix);
+          this.activeCount = Math.max(0, this.activeCount - 1);
           break;
         }
       }
@@ -219,6 +238,19 @@ export class BulletPool {
   }
 
   public renderUpdate(alpha: number): void {
+    if (this.activeCount === 0) {
+      if (this.instancedMesh.visible) {
+        this.instancedMesh.count = 0;
+        this.instancedMesh.visible = false;
+      }
+      return;
+    }
+
+    const matArr = this.instancedMesh.instanceMatrix.array as Float32Array;
+    const colorAttr = this.instancedMesh.instanceColor;
+    const colArr = colorAttr ? (colorAttr.array as Float32Array) : null;
+
+    let writeIdx = 0;
     for (let i = 0; i < this.slots.length; i++) {
       const b = this.slots[i]!;
       if (!b.active) {
@@ -227,16 +259,53 @@ export class BulletPool {
 
       const ix = b.prevX + (b.x - b.prevX) * alpha;
       const iz = b.prevZ + (b.z - b.prevZ) * alpha;
-      const yaw = Math.atan2(b.vx, b.vz);
-
-      this.dummyPos.set(ix, b.y, iz);
-      this.dummyQuat.setFromAxisAngle(this.yAxis, yaw);
+      const speed = Math.hypot(b.vx, b.vz);
+      const sinYaw = speed > CFG.physics.epsilon ? b.vx / speed : 0;
+      const cosYaw = speed > CFG.physics.epsilon ? b.vz / speed : 1;
       const diameter = b.radius * 2;
-      this.dummyScale.set(diameter, diameter, b.length);
-      this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
-      this.instancedMesh.setMatrixAt(i, this.dummyMatrix);
+      const len = b.length;
+
+      // Column-major 4x4 matrix: T(ix, b.y, iz) * Ry(yaw) * S(diameter, diameter, len)
+      const m = writeIdx * 16;
+      matArr[m] = cosYaw * diameter;
+      matArr[m + 1] = 0;
+      matArr[m + 2] = -sinYaw * diameter;
+      matArr[m + 3] = 0;
+      matArr[m + 4] = 0;
+      matArr[m + 5] = diameter;
+      matArr[m + 6] = 0;
+      matArr[m + 7] = 0;
+      matArr[m + 8] = sinYaw * len;
+      matArr[m + 9] = 0;
+      matArr[m + 10] = cosYaw * len;
+      matArr[m + 11] = 0;
+      matArr[m + 12] = ix;
+      matArr[m + 13] = b.y;
+      matArr[m + 14] = iz;
+      matArr[m + 15] = 1;
+
+      if (colArr) {
+        const c = writeIdx * 3;
+        colArr[c] = this.slotR[i]!;
+        colArr[c + 1] = this.slotG[i]!;
+        colArr[c + 2] = this.slotB[i]!;
+      }
+
+      writeIdx++;
     }
-    this.instancedMesh.instanceMatrix.needsUpdate = true;
+
+    this.instancedMesh.count = writeIdx;
+    this.instancedMesh.visible = writeIdx > 0;
+    if (writeIdx > 0) {
+      this.instancedMesh.instanceMatrix.clearUpdateRanges();
+      this.instancedMesh.instanceMatrix.addUpdateRange(0, writeIdx * 16);
+      this.instancedMesh.instanceMatrix.needsUpdate = true;
+      if (colorAttr) {
+        colorAttr.clearUpdateRanges();
+        colorAttr.addUpdateRange(0, writeIdx * 3);
+        colorAttr.needsUpdate = true;
+      }
+    }
   }
 }
 

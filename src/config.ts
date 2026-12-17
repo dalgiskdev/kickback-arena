@@ -31,6 +31,8 @@ export const CFG = {
     antialias: true,
     powerPreference: 'high-performance' as WebGLPowerPreference,
     maxPixelRatio: 2,
+    mobileMaxPixelRatio: 1.5,
+    mobileMaxPixels: 950_000,
   },
 
   pools: {
@@ -696,7 +698,10 @@ export const CFG = {
     compressorRatio: 6,
     compressorAttack: 0.003,
     compressorRelease: 0.15,
-    noiseBufferSeconds: 2.0,
+    noiseBufferSeconds: 1.0,
+    hitMinIntervalSec: 0.025,
+    bounceMinIntervalSec: 0.03,
+    skidMinDelta: 0.0005,
     shotgun: {
       noiseDuration: 0.15,
       bandpassFreq: 700,

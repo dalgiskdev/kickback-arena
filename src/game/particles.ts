@@ -20,6 +20,9 @@ interface ParticleSlot {
   rotY: number;
   spinX: number;
   spinY: number;
+  colorR: number;
+  colorG: number;
+  colorB: number;
 }
 
 interface SkidSlot {
@@ -72,8 +75,10 @@ export class EffectsManager {
   private readonly instancedParticles: THREE.InstancedMesh;
   private readonly particles: ParticleSlot[] = [];
   private particleCursor = 0;
+  private activeParticleCount = 0;
 
   private readonly skidGeometry: THREE.BufferGeometry;
+  private readonly skidMesh: THREE.Mesh;
   private readonly skidPositions: Float32Array;
   private readonly skidColors: Float32Array;
   private readonly skidPositionAttr: THREE.BufferAttribute;
@@ -82,6 +87,11 @@ export class EffectsManager {
   private readonly skidBaseColor = new THREE.Color(CFG.art.skidMarkColor);
   private driftSprayColorHex: number = CFG.art.iceChipColor;
   private skidCursor = 0;
+  private activeSkidCount = 0;
+  private skidPosDirtyMin = -1;
+  private skidPosDirtyMax = -1;
+  private skidColDirtyMin = -1;
+  private skidColDirtyMax = -1;
 
   private readonly flashes: MuzzleFlashSlot[] = [];
   private flashCursor = 0;
@@ -92,13 +102,7 @@ export class EffectsManager {
   private readonly railBeams: RailBeamSlot[] = [];
   private railBeamCursor = 0;
 
-  private readonly dummyMatrix = new THREE.Matrix4();
-  private readonly dummyPos = new THREE.Vector3();
-  private readonly dummyQuat = new THREE.Quaternion();
-  private readonly dummyEuler = new THREE.Euler();
-  private readonly dummyScale = new THREE.Vector3();
   private readonly dummyColor = new THREE.Color();
-  private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
 
   public constructor(scene: THREE.Scene, materials: SharedMaterials) {
     const particleCount = CFG.pools.particles;
@@ -112,6 +116,7 @@ export class EffectsManager {
     this.instancedParticles.frustumCulled = false;
 
     const defaultColor = new THREE.Color(CFG.art.iceChipColor);
+    const zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < particleCount; i++) {
       this.particles.push({
         active: false,
@@ -131,14 +136,20 @@ export class EffectsManager {
         rotY: 0,
         spinX: 0,
         spinY: 0,
+        colorR: defaultColor.r,
+        colorG: defaultColor.g,
+        colorB: defaultColor.b,
       });
-      this.instancedParticles.setMatrixAt(i, this.zeroMatrix);
+      this.instancedParticles.setMatrixAt(i, zeroMatrix);
       this.instancedParticles.setColorAt(i, defaultColor);
     }
     this.instancedParticles.instanceMatrix.needsUpdate = true;
     if (this.instancedParticles.instanceColor) {
+      this.instancedParticles.instanceColor.setUsage(THREE.DynamicDrawUsage);
       this.instancedParticles.instanceColor.needsUpdate = true;
     }
+    this.instancedParticles.count = 0;
+    this.instancedParticles.visible = false;
     scene.add(this.instancedParticles);
 
     const maxSkids = CFG.pools.skidMarks;
@@ -168,10 +179,13 @@ export class EffectsManager {
     this.skidGeometry.setAttribute('position', this.skidPositionAttr);
     this.skidGeometry.setAttribute('color', this.skidColorAttr);
     this.skidGeometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    this.skidGeometry.setDrawRange(0, 0);
 
     const skidMesh = new THREE.Mesh(this.skidGeometry, materials.skidMark);
     skidMesh.frustumCulled = false;
     skidMesh.renderOrder = 0;
+    skidMesh.visible = false;
+    this.skidMesh = skidMesh;
     scene.add(skidMesh);
 
     for (let i = 0; i < CFG.pools.muzzleFlashes; i++) {
@@ -294,17 +308,23 @@ export class EffectsManager {
 
   public clearAll(): void {
     for (let i = 0; i < this.particles.length; i++) {
-      const p = this.particles[i]!;
-      p.active = false;
-      this.instancedParticles.setMatrixAt(i, this.zeroMatrix);
+      this.particles[i]!.active = false;
     }
-    this.instancedParticles.instanceMatrix.needsUpdate = true;
+    this.activeParticleCount = 0;
+    this.instancedParticles.count = 0;
+    this.instancedParticles.visible = false;
 
     for (let i = 0; i < this.skidSlots.length; i++) {
       this.skidSlots[i]!.active = false;
       this.setSkidAlpha(i, 0);
     }
-    this.skidColorAttr.needsUpdate = true;
+    this.activeSkidCount = 0;
+    this.skidPosDirtyMin = -1;
+    this.skidPosDirtyMax = -1;
+    this.skidColDirtyMin = -1;
+    this.skidColDirtyMax = -1;
+    this.skidGeometry.setDrawRange(0, 0);
+    this.skidMesh.visible = false;
 
     for (let i = 0; i < this.flashes.length; i++) {
       const f = this.flashes[i]!;
@@ -563,6 +583,9 @@ export class EffectsManager {
     this.skidCursor = (this.skidCursor + 1) % this.skidSlots.length;
 
     const slot = this.skidSlots[idx]!;
+    if (!slot.active) {
+      this.activeSkidCount++;
+    }
     slot.active = true;
     slot.age = 0;
 
@@ -591,8 +614,8 @@ export class EffectsManager {
     this.skidPositions[pBase + 11] = z - fz + rz;
 
     this.setSkidAlpha(idx, CFG.juice.skidMaxAlpha);
-    this.skidPositionAttr.needsUpdate = true;
-    this.skidColorAttr.needsUpdate = true;
+    this.markSkidPosDirty(idx);
+    this.markSkidColDirty(idx);
   }
 
   public spawnMuzzleFlash(
@@ -617,64 +640,58 @@ export class EffectsManager {
   }
 
   public fixedUpdate(dt: number): void {
-    let deactivatedAny = false;
-    for (let i = 0; i < this.particles.length; i++) {
-      const p = this.particles[i]!;
-      if (!p.active) {
-        continue;
+    if (this.activeParticleCount > 0) {
+      for (let i = 0; i < this.particles.length; i++) {
+        const p = this.particles[i]!;
+        if (!p.active) {
+          continue;
+        }
+
+        p.age += dt;
+        if (p.age >= p.maxLife) {
+          p.active = false;
+          this.activeParticleCount = Math.max(0, this.activeParticleCount - 1);
+          continue;
+        }
+
+        p.prevX = p.x;
+        p.prevY = p.y;
+        p.prevZ = p.z;
+
+        p.vy -= CFG.juice.iceChipGravity * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+
+        const floorY = p.baseSize * HALF;
+        if (p.y < floorY) {
+          p.y = floorY;
+          p.vy = -p.vy * CFG.juice.iceChipFloorBounce;
+        }
+
+        p.rotX += p.spinX * dt;
+        p.rotY += p.spinY * dt;
       }
-
-      p.age += dt;
-      if (p.age >= p.maxLife) {
-        p.active = false;
-        this.instancedParticles.setMatrixAt(i, this.zeroMatrix);
-        deactivatedAny = true;
-        continue;
-      }
-
-      p.prevX = p.x;
-      p.prevY = p.y;
-      p.prevZ = p.z;
-
-      p.vy -= CFG.juice.iceChipGravity * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-
-      const floorY = p.baseSize * HALF;
-      if (p.y < floorY) {
-        p.y = floorY;
-        p.vy = -p.vy * CFG.juice.iceChipFloorBounce;
-      }
-
-      p.rotX += p.spinX * dt;
-      p.rotY += p.spinY * dt;
     }
 
-    if (deactivatedAny) {
-      this.instancedParticles.instanceMatrix.needsUpdate = true;
-    }
-
-    let skidDirty = false;
-    const fadeDur = CFG.juice.skidFadeDuration;
-    for (let i = 0; i < this.skidSlots.length; i++) {
-      const slot = this.skidSlots[i]!;
-      if (!slot.active) {
-        continue;
+    if (this.activeSkidCount > 0) {
+      const fadeDur = CFG.juice.skidFadeDuration;
+      for (let i = 0; i < this.skidSlots.length; i++) {
+        const slot = this.skidSlots[i]!;
+        if (!slot.active) {
+          continue;
+        }
+        slot.age += dt;
+        if (slot.age >= fadeDur) {
+          slot.active = false;
+          this.activeSkidCount = Math.max(0, this.activeSkidCount - 1);
+          this.setSkidAlpha(i, 0);
+        } else {
+          const lifeRatio = 1 - slot.age / fadeDur;
+          this.setSkidAlpha(i, lifeRatio * CFG.juice.skidMaxAlpha);
+        }
+        this.markSkidColDirty(i);
       }
-      slot.age += dt;
-      if (slot.age >= fadeDur) {
-        slot.active = false;
-        this.setSkidAlpha(i, 0);
-      } else {
-        const lifeRatio = 1 - slot.age / fadeDur;
-        this.setSkidAlpha(i, lifeRatio * CFG.juice.skidMaxAlpha);
-      }
-      skidDirty = true;
-    }
-
-    if (skidDirty) {
-      this.skidColorAttr.needsUpdate = true;
     }
 
     for (let i = 0; i < this.shockwaves.length; i++) {
@@ -717,30 +734,133 @@ export class EffectsManager {
   }
 
   public renderUpdate(alpha: number, frameDt: number): void {
-    let matrixDirty = false;
-    for (let i = 0; i < this.particles.length; i++) {
-      const p = this.particles[i]!;
-      if (!p.active) {
-        continue;
+    if (this.activeParticleCount === 0) {
+      if (this.instancedParticles.visible) {
+        this.instancedParticles.count = 0;
+        this.instancedParticles.visible = false;
+      }
+    } else {
+      const matArr = this.instancedParticles.instanceMatrix.array as Float32Array;
+      const colorAttr = this.instancedParticles.instanceColor;
+      const colArr = colorAttr ? (colorAttr.array as Float32Array) : null;
+
+      let writeIdx = 0;
+      for (let i = 0; i < this.particles.length; i++) {
+        const p = this.particles[i]!;
+        if (!p.active) {
+          continue;
+        }
+
+        const ix = p.prevX + (p.x - p.prevX) * alpha;
+        const iy = p.prevY + (p.y - p.prevY) * alpha;
+        const iz = p.prevZ + (p.z - p.prevZ) * alpha;
+        const lifeRemaining = Math.max(0, 1 - p.age / p.maxLife);
+        const s = p.baseSize * lifeRemaining;
+
+        const cx = Math.cos(p.rotX);
+        const sx = Math.sin(p.rotX);
+        const cy = Math.cos(p.rotY);
+        const sy = Math.sin(p.rotY);
+
+        // Column-major 4x4 matrix: T(ix, iy, iz) * Rx(rotX) * Ry(rotY) * S(s, s, s)
+        const m = writeIdx * 16;
+        matArr[m] = cy * s;
+        matArr[m + 1] = sx * sy * s;
+        matArr[m + 2] = -cx * sy * s;
+        matArr[m + 3] = 0;
+        matArr[m + 4] = 0;
+        matArr[m + 5] = cx * s;
+        matArr[m + 6] = sx * s;
+        matArr[m + 7] = 0;
+        matArr[m + 8] = sy * s;
+        matArr[m + 9] = -sx * cy * s;
+        matArr[m + 10] = cx * cy * s;
+        matArr[m + 11] = 0;
+        matArr[m + 12] = ix;
+        matArr[m + 13] = iy;
+        matArr[m + 14] = iz;
+        matArr[m + 15] = 1;
+
+        if (colArr) {
+          const c = writeIdx * 3;
+          colArr[c] = p.colorR;
+          colArr[c + 1] = p.colorG;
+          colArr[c + 2] = p.colorB;
+        }
+        writeIdx++;
       }
 
-      const ix = p.prevX + (p.x - p.prevX) * alpha;
-      const iy = p.prevY + (p.y - p.prevY) * alpha;
-      const iz = p.prevZ + (p.z - p.prevZ) * alpha;
-      const lifeRemaining = Math.max(0, 1 - p.age / p.maxLife);
-      const size = p.baseSize * lifeRemaining;
-
-      this.dummyPos.set(ix, iy, iz);
-      this.dummyEuler.set(p.rotX, p.rotY, 0);
-      this.dummyQuat.setFromEuler(this.dummyEuler);
-      this.dummyScale.set(size, size, size);
-      this.dummyMatrix.compose(this.dummyPos, this.dummyQuat, this.dummyScale);
-      this.instancedParticles.setMatrixAt(i, this.dummyMatrix);
-      matrixDirty = true;
+      this.instancedParticles.count = writeIdx;
+      this.instancedParticles.visible = writeIdx > 0;
+      if (writeIdx > 0) {
+        this.instancedParticles.instanceMatrix.clearUpdateRanges();
+        this.instancedParticles.instanceMatrix.addUpdateRange(0, writeIdx * 16);
+        this.instancedParticles.instanceMatrix.needsUpdate = true;
+        if (colorAttr) {
+          colorAttr.clearUpdateRanges();
+          colorAttr.addUpdateRange(0, writeIdx * 3);
+          colorAttr.needsUpdate = true;
+        }
+      }
     }
 
-    if (matrixDirty) {
-      this.instancedParticles.instanceMatrix.needsUpdate = true;
+    // Flush dirty skid mark ranges and tight draw range
+    if (this.activeSkidCount === 0) {
+      if (this.skidMesh.visible) {
+        this.skidGeometry.setDrawRange(0, 0);
+        this.skidMesh.visible = false;
+      }
+      this.skidPosDirtyMin = -1;
+      this.skidPosDirtyMax = -1;
+      this.skidColDirtyMin = -1;
+      this.skidColDirtyMax = -1;
+    } else {
+      let minActive = -1;
+      let maxActive = -1;
+      for (let i = 0; i < this.skidSlots.length; i++) {
+        if (this.skidSlots[i]!.active) {
+          if (minActive === -1) {
+            minActive = i;
+          }
+          maxActive = i;
+        }
+      }
+      if (minActive !== -1) {
+        this.skidGeometry.setDrawRange(
+          minActive * INDICES_PER_QUAD,
+          (maxActive - minActive + 1) * INDICES_PER_QUAD
+        );
+        this.skidMesh.visible = true;
+      } else {
+        this.skidGeometry.setDrawRange(0, 0);
+        this.skidMesh.visible = false;
+      }
+
+      if (this.skidPosDirtyMin !== -1) {
+        const start = this.skidPosDirtyMin * VERTS_PER_QUAD * POS_STRIDE;
+        const count =
+          (this.skidPosDirtyMax - this.skidPosDirtyMin + 1) *
+          VERTS_PER_QUAD *
+          POS_STRIDE;
+        this.skidPositionAttr.clearUpdateRanges();
+        this.skidPositionAttr.addUpdateRange(start, count);
+        this.skidPositionAttr.needsUpdate = true;
+        this.skidPosDirtyMin = -1;
+        this.skidPosDirtyMax = -1;
+      }
+
+      if (this.skidColDirtyMin !== -1) {
+        const start = this.skidColDirtyMin * VERTS_PER_QUAD * COLOR_STRIDE;
+        const count =
+          (this.skidColDirtyMax - this.skidColDirtyMin + 1) *
+          VERTS_PER_QUAD *
+          COLOR_STRIDE;
+        this.skidColorAttr.clearUpdateRanges();
+        this.skidColorAttr.addUpdateRange(start, count);
+        this.skidColorAttr.needsUpdate = true;
+        this.skidColDirtyMin = -1;
+        this.skidColDirtyMax = -1;
+      }
     }
 
     const flashDur = CFG.juice.muzzleFlashDuration;
@@ -775,6 +895,9 @@ export class EffectsManager {
     this.particleCursor = (this.particleCursor + 1) % this.particles.length;
 
     const p = this.particles[idx]!;
+    if (!p.active) {
+      this.activeParticleCount++;
+    }
     p.active = true;
     p.x = x;
     p.y = y;
@@ -794,9 +917,28 @@ export class EffectsManager {
     p.spinY = randRange(-CFG.juice.particleSpinRange, CFG.juice.particleSpinRange);
 
     this.dummyColor.setHex(colorHex);
-    this.instancedParticles.setColorAt(idx, this.dummyColor);
-    if (this.instancedParticles.instanceColor) {
-      this.instancedParticles.instanceColor.needsUpdate = true;
+    p.colorR = this.dummyColor.r;
+    p.colorG = this.dummyColor.g;
+    p.colorB = this.dummyColor.b;
+  }
+
+  private markSkidPosDirty(idx: number): void {
+    if (this.skidPosDirtyMin === -1) {
+      this.skidPosDirtyMin = idx;
+      this.skidPosDirtyMax = idx;
+    } else {
+      if (idx < this.skidPosDirtyMin) this.skidPosDirtyMin = idx;
+      if (idx > this.skidPosDirtyMax) this.skidPosDirtyMax = idx;
+    }
+  }
+
+  private markSkidColDirty(idx: number): void {
+    if (this.skidColDirtyMin === -1) {
+      this.skidColDirtyMin = idx;
+      this.skidColDirtyMax = idx;
+    } else {
+      if (idx < this.skidColDirtyMin) this.skidColDirtyMin = idx;
+      if (idx > this.skidColDirtyMax) this.skidColDirtyMax = idx;
     }
   }
 

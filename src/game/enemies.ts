@@ -211,16 +211,11 @@ export class ChaserEnemy extends Enemy {
   public constructor(
     physics: PhysicsWorld,
     scene: THREE.Scene,
-    materials: SharedMaterials
+    materials: SharedMaterials,
+    sharedGeo: THREE.BufferGeometry
   ) {
     const cfg = CFG.enemies.chaser;
-    const geo = new THREE.ConeGeometry(
-      cfg.coneRadius,
-      cfg.coneHeight,
-      cfg.coneSegments
-    );
-    geo.rotateX(Math.PI * HALF);
-    const mesh = new THREE.Mesh(geo, materials.enemyChaser);
+    const mesh = new THREE.Mesh(sharedGeo, materials.enemyChaser);
     mesh.position.y = cfg.bodyY;
 
     super(
@@ -298,11 +293,12 @@ export class SniperEnemy extends Enemy {
   public constructor(
     physics: PhysicsWorld,
     scene: THREE.Scene,
-    materials: SharedMaterials
+    materials: SharedMaterials,
+    sharedGeo: THREE.BufferGeometry,
+    sharedLaserGeo: THREE.BufferGeometry
   ) {
     const cfg = CFG.enemies.sniper;
-    const geo = new THREE.OctahedronGeometry(cfg.octaRadius, 0);
-    const mesh = new THREE.Mesh(geo, materials.enemySniper);
+    const mesh = new THREE.Mesh(sharedGeo, materials.enemySniper);
     mesh.position.y = cfg.bodyY;
 
     super(
@@ -321,8 +317,7 @@ export class SniperEnemy extends Enemy {
       materials.enemySniper
     );
 
-    const laserGeo = new THREE.BoxGeometry(1, 0.05, 1);
-    this.laserMesh = new THREE.Mesh(laserGeo, materials.sniperLaser);
+    this.laserMesh = new THREE.Mesh(sharedLaserGeo, materials.sniperLaser);
     this.laserMesh.visible = false;
     this.laserMesh.renderOrder = 3;
     scene.add(this.laserMesh);
@@ -494,11 +489,12 @@ export class BruiserEnemy extends Enemy {
   public constructor(
     physics: PhysicsWorld,
     scene: THREE.Scene,
-    materials: SharedMaterials
+    materials: SharedMaterials,
+    sharedCubeGeo: THREE.BufferGeometry,
+    sharedCoreGeo: THREE.BufferGeometry
   ) {
     const cfg = CFG.enemies.bruiser;
-    const cubeGeo = new THREE.BoxGeometry(cfg.cubeSize, cfg.cubeSize, cfg.cubeSize);
-    const mesh = new THREE.Mesh(cubeGeo, materials.enemyBruiser);
+    const mesh = new THREE.Mesh(sharedCubeGeo, materials.enemyBruiser);
     mesh.position.y = cfg.bodyY;
 
     super(
@@ -517,12 +513,7 @@ export class BruiserEnemy extends Enemy {
       materials.enemyBruiser
     );
 
-    const coreGeo = new THREE.BoxGeometry(
-      cfg.coreSize,
-      cfg.cubeSize * 1.04,
-      cfg.coreSize
-    );
-    this.coreMesh = new THREE.Mesh(coreGeo, materials.enemyBruiserCore);
+    this.coreMesh = new THREE.Mesh(sharedCoreGeo, materials.enemyBruiserCore);
     this.coreMesh.position.y = cfg.bodyY;
     this.rootGroup.add(this.coreMesh);
   }
@@ -578,6 +569,7 @@ export class EnemyManager {
   public readonly onHitStopRequested = new TypedSignal<number>();
 
   private readonly allEnemies: Enemy[] = [];
+  private readonly activeEnemies: Enemy[] = [];
   private readonly chaserPool: ChaserEnemy[] = [];
   private readonly sniperPool: SniperEnemy[] = [];
   private readonly bruiserPool: BruiserEnemy[] = [];
@@ -621,20 +613,55 @@ export class EnemyManager {
     this.audio = audio;
     this.camera = camera;
 
+    const chaserCfg = CFG.enemies.chaser;
+    const chaserGeo = new THREE.ConeGeometry(
+      chaserCfg.coneRadius,
+      chaserCfg.coneHeight,
+      chaserCfg.coneSegments
+    );
+    chaserGeo.rotateX(Math.PI * HALF);
+
+    const sniperGeo = new THREE.OctahedronGeometry(CFG.enemies.sniper.octaRadius, 0);
+    const sniperLaserGeo = new THREE.BoxGeometry(1, 0.05, 1);
+
+    const bruiserCfg = CFG.enemies.bruiser;
+    const bruiserCubeGeo = new THREE.BoxGeometry(
+      bruiserCfg.cubeSize,
+      bruiserCfg.cubeSize,
+      bruiserCfg.cubeSize
+    );
+    const bruiserCoreGeo = new THREE.BoxGeometry(
+      bruiserCfg.coreSize,
+      bruiserCfg.cubeSize * 1.04,
+      bruiserCfg.coreSize
+    );
+
     const poolSize = CFG.pools.enemies;
     for (let i = 0; i < poolSize; i++) {
-      const chaser = new ChaserEnemy(physics, scene, materials);
+      const chaser = new ChaserEnemy(physics, scene, materials, chaserGeo);
       this.chaserPool.push(chaser);
       this.allEnemies.push(chaser);
       this.bodyIdMap.set(chaser.body.id, chaser);
 
-      const sniper = new SniperEnemy(physics, scene, materials);
+      const sniper = new SniperEnemy(
+        physics,
+        scene,
+        materials,
+        sniperGeo,
+        sniperLaserGeo
+      );
       sniper.setWallsRef(physics.walls);
       this.sniperPool.push(sniper);
       this.allEnemies.push(sniper);
       this.bodyIdMap.set(sniper.body.id, sniper);
 
-      const bruiser = new BruiserEnemy(physics, scene, materials);
+      const bruiser = new BruiserEnemy(
+        physics,
+        scene,
+        materials,
+        bruiserCubeGeo,
+        bruiserCoreGeo
+      );
       this.bruiserPool.push(bruiser);
       this.allEnemies.push(bruiser);
       this.bodyIdMap.set(bruiser.body.id, bruiser);
@@ -653,27 +680,19 @@ export class EnemyManager {
   }
 
   public clearAll(): void {
-    for (let i = 0; i < this.allEnemies.length; i++) {
-      const e = this.allEnemies[i]!;
-      if (e.active) {
-        e.deactivate();
-      }
+    for (let i = 0; i < this.activeEnemies.length; i++) {
+      this.activeEnemies[i]!.deactivate();
     }
+    this.activeEnemies.length = 0;
     this.explosionQueue.length = 0;
   }
 
   public getActiveCount(): number {
-    let count = 0;
-    for (let i = 0; i < this.allEnemies.length; i++) {
-      if (this.allEnemies[i]!.active) {
-        count++;
-      }
-    }
-    return count;
+    return this.activeEnemies.length;
   }
 
   public getAllEnemies(): readonly Enemy[] {
-    return this.allEnemies;
+    return this.activeEnemies;
   }
 
   public setSniperTelegraphDuration(sec: number): void {
@@ -688,11 +707,8 @@ export class EnemyManager {
     radius: number,
     impulse: number
   ): void {
-    for (let i = 0; i < this.allEnemies.length; i++) {
-      const e = this.allEnemies[i]!;
-      if (!e.active) {
-        continue;
-      }
+    for (let i = 0; i < this.activeEnemies.length; i++) {
+      const e = this.activeEnemies[i]!;
       const dx = e.body.x - centerX;
       const dz = e.body.z - centerZ;
       const reach = radius + e.body.radius;
@@ -728,6 +744,7 @@ export class EnemyManager {
       const candidate = pool[i]!;
       if (!candidate.active) {
         candidate.spawn(this.physics, x, z, hpScale, vmaxScale, isElite);
+        this.activeEnemies.push(candidate);
         return candidate;
       }
     }
@@ -768,9 +785,9 @@ export class EnemyManager {
     player: Player
   ): void {
     const radiusSq = radius * radius;
-    for (let i = 0; i < this.allEnemies.length; i++) {
-      const e = this.allEnemies[i]!;
-      if (!e.active) {
+    for (let i = this.activeEnemies.length - 1; i >= 0; i--) {
+      const e = this.activeEnemies[i];
+      if (!e || !e.active) {
         continue;
       }
       const dx = e.body.x - centerX;
@@ -833,9 +850,9 @@ export class EnemyManager {
     const dirZ = segZ / segLen;
 
     let kills = 0;
-    for (let i = 0; i < this.allEnemies.length; i++) {
-      const e = this.allEnemies[i]!;
-      if (!e.active) {
+    for (let i = this.activeEnemies.length - 1; i >= 0; i--) {
+      const e = this.activeEnemies[i];
+      if (!e || !e.active) {
         continue;
       }
 
@@ -867,11 +884,8 @@ export class EnemyManager {
     this.aiCtxScratch.player = player;
     this.aiCtxScratch.bullets = bullets;
 
-    for (let i = 0; i < this.allEnemies.length; i++) {
-      const e = this.allEnemies[i]!;
-      if (e.active) {
-        e.stepBase(this.aiCtxScratch);
-      }
+    for (let i = 0; i < this.activeEnemies.length; i++) {
+      this.activeEnemies[i]!.stepBase(this.aiCtxScratch);
     }
 
     this.resolveBulletCollisions(bullets, player);
@@ -880,15 +894,15 @@ export class EnemyManager {
   public renderUpdate(alpha: number, frameDt: number): void {
     this.eliteClock += frameDt;
     this.materials.updateElitePulse(this.eliteClock);
-    for (let i = 0; i < this.allEnemies.length; i++) {
-      const e = this.allEnemies[i]!;
-      if (e.active) {
-        e.syncRender(alpha, frameDt);
-      }
+    for (let i = 0; i < this.activeEnemies.length; i++) {
+      this.activeEnemies[i]!.syncRender(alpha, frameDt);
     }
   }
 
   private resolveBulletCollisions(bullets: BulletPool, player: Player): void {
+    if (bullets.getActiveCount() === 0) {
+      return;
+    }
     const slots = bullets.slots;
     for (let i = 0; i < slots.length; i++) {
       const b = slots[i]!;
@@ -897,9 +911,9 @@ export class EnemyManager {
       }
 
       if (b.owner === 'player') {
-        for (let j = 0; j < this.allEnemies.length; j++) {
-          const e = this.allEnemies[j]!;
-          if (!e.active) {
+        for (let j = this.activeEnemies.length - 1; j >= 0; j--) {
+          const e = this.activeEnemies[j];
+          if (!e || !e.active) {
             continue;
           }
           const dx = e.body.x - b.x;
@@ -985,6 +999,13 @@ export class EnemyManager {
     const y = enemy.bodyY;
 
     enemy.deactivate();
+    const activeIdx = this.activeEnemies.indexOf(enemy);
+    if (activeIdx !== -1) {
+      const last = this.activeEnemies.pop()!;
+      if (activeIdx < this.activeEnemies.length) {
+        this.activeEnemies[activeIdx] = last;
+      }
+    }
     this.effects.spawnEnemyBurst(ex, y, ez, color);
 
     this.killEventScratch.archetype = enemy.archetype;

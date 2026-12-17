@@ -128,6 +128,8 @@ export class PhysicsWorld {
   public readonly onBodiesCollide = new TypedSignal<BodiesCollideEvent>();
 
   private readonly bodies: PhysicsBody[] = [];
+  private readonly activeCollideScratch: PhysicsBody[] = [];
+  private readonly activeWallScratch: PhysicsBody[] = [];
   private nextId = 1;
 
   private readonly wallEventScratch: WallHitEvent;
@@ -187,6 +189,10 @@ export class PhysicsWorld {
 
   public step(dt: number): void {
     const count = this.bodies.length;
+    const activeCollide = this.activeCollideScratch;
+    const activeWall = this.activeWallScratch;
+    activeCollide.length = 0;
+    activeWall.length = 0;
 
     for (let i = 0; i < count; i++) {
       const b = this.bodies[i]!;
@@ -224,30 +230,27 @@ export class PhysicsWorld {
 
       b.x += b.vx * dt;
       b.z += b.vz * dt;
+
+      if (b.collideBodies) {
+        activeCollide.push(b);
+      }
+      if (b.collideWalls) {
+        activeWall.push(b);
+      }
     }
 
-    for (let i = 0; i < count; i++) {
-      const a = this.bodies[i]!;
-      if (!a.active || !a.collideBodies) {
-        continue;
-      }
-
-      for (let j = i + 1; j < count; j++) {
-        const b = this.bodies[j]!;
-        if (!b.active || !b.collideBodies) {
-          continue;
-        }
-        this.solveCirclePair(a, b);
+    const collideCount = activeCollide.length;
+    for (let i = 0; i < collideCount; i++) {
+      const a = activeCollide[i]!;
+      for (let j = i + 1; j < collideCount; j++) {
+        this.solveCirclePair(a, activeCollide[j]!);
       }
     }
 
     const wallCount = this.walls.length;
-    for (let i = 0; i < count; i++) {
-      const b = this.bodies[i]!;
-      if (!b.active || !b.collideWalls) {
-        continue;
-      }
-
+    const wallBodyCount = activeWall.length;
+    for (let i = 0; i < wallBodyCount; i++) {
+      const b = activeWall[i]!;
       for (let w = 0; w < wallCount; w++) {
         this.solveWallCollision(b, this.walls[w]!);
       }

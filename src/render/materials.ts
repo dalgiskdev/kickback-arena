@@ -51,6 +51,7 @@ export function createMuzzleFlashTexture(): THREE.CanvasTexture {
 export class SharedMaterials {
   public readonly blobShadowTexture: THREE.CanvasTexture;
   public readonly muzzleFlashTexture: THREE.CanvasTexture;
+  private readonly blobShadowGeometry: THREE.PlaneGeometry;
 
   public readonly blobShadow: THREE.MeshBasicMaterial;
   public readonly wall: THREE.MeshStandardMaterial;
@@ -88,6 +89,8 @@ export class SharedMaterials {
   public constructor() {
     this.blobShadowTexture = createBlobShadowTexture();
     this.muzzleFlashTexture = createMuzzleFlashTexture();
+    this.blobShadowGeometry = new THREE.PlaneGeometry(1, 1);
+    this.blobShadowGeometry.rotateX(-Math.PI * HALF);
 
     this.blobShadow = new THREE.MeshBasicMaterial({
       map: this.blobShadowTexture,
@@ -275,9 +278,8 @@ export class SharedMaterials {
 
   public createBlobShadowMesh(entityRadius: number): THREE.Mesh {
     const diameter = entityRadius * CFG.art.blobShadowScale;
-    const geo = new THREE.PlaneGeometry(diameter, diameter);
-    geo.rotateX(-Math.PI * HALF);
-    const mesh = new THREE.Mesh(geo, this.blobShadow);
+    const mesh = new THREE.Mesh(this.blobShadowGeometry, this.blobShadow);
+    mesh.scale.set(diameter, 1, diameter);
     mesh.position.y = CFG.art.blobShadowY;
     mesh.renderOrder = 1;
     return mesh;

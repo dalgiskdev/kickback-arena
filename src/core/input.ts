@@ -78,6 +78,16 @@ export class DesktopInputProvider implements InputProvider {
   private spaceDown = false;
   private ndcX = 0;
   private ndcY = DEFAULT_NDC_Y;
+  private viewportW = Math.max(window.innerWidth, 1);
+  private viewportH = Math.max(window.innerHeight, 1);
+  private lastRayNdcX = Number.NaN;
+  private lastRayNdcY = Number.NaN;
+  private lastCamX = Number.NaN;
+  private lastCamY = Number.NaN;
+  private lastCamZ = Number.NaN;
+  private lastCamQx = Number.NaN;
+  private lastCamQy = Number.NaN;
+  private lastCamQz = Number.NaN;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
@@ -94,6 +104,7 @@ export class DesktopInputProvider implements InputProvider {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onWindowBlur);
+    window.addEventListener('resize', this.onViewportResize, { passive: true });
     this.domElement.addEventListener('contextmenu', this.onContextMenu);
   }
 
@@ -102,6 +113,29 @@ export class DesktopInputProvider implements InputProvider {
   }
 
   public updateAim(camera: THREE.Camera): void {
+    const p = camera.position;
+    const q = camera.quaternion;
+    if (
+      this.ndcX === this.lastRayNdcX &&
+      this.ndcY === this.lastRayNdcY &&
+      p.x === this.lastCamX &&
+      p.y === this.lastCamY &&
+      p.z === this.lastCamZ &&
+      q.x === this.lastCamQx &&
+      q.y === this.lastCamQy &&
+      q.z === this.lastCamQz
+    ) {
+      return;
+    }
+    this.lastRayNdcX = this.ndcX;
+    this.lastRayNdcY = this.ndcY;
+    this.lastCamX = p.x;
+    this.lastCamY = p.y;
+    this.lastCamZ = p.z;
+    this.lastCamQx = q.x;
+    this.lastCamQy = q.y;
+    this.lastCamQz = q.z;
+
     this.pointerNdc.set(this.ndcX, this.ndcY);
     this.raycaster.setFromCamera(this.pointerNdc, camera);
     const hit = this.raycaster.ray.intersectPlane(this.groundPlane, this.hitPoint);
@@ -145,6 +179,7 @@ export class DesktopInputProvider implements InputProvider {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onWindowBlur);
+    window.removeEventListener('resize', this.onViewportResize);
     this.domElement.removeEventListener('contextmenu', this.onContextMenu);
   }
 
@@ -157,14 +192,18 @@ export class DesktopInputProvider implements InputProvider {
     }
   }
 
+  private readonly onViewportResize = (): void => {
+    this.viewportW = Math.max(window.innerWidth, 1);
+    this.viewportH = Math.max(window.innerHeight, 1);
+    this.lastRayNdcX = Number.NaN;
+  };
+
   private updateScreenCoordinates(clientX: number, clientY: number): void {
     this.state.screenX = clientX;
     this.state.screenY = clientY;
     this.state.hasPointer = true;
-    const width = Math.max(window.innerWidth, 1);
-    const height = Math.max(window.innerHeight, 1);
-    this.ndcX = (clientX / width) * NDC_SCALE - NDC_OFFSET;
-    this.ndcY = -(clientY / height) * NDC_SCALE + NDC_OFFSET;
+    this.ndcX = (clientX / this.viewportW) * NDC_SCALE - NDC_OFFSET;
+    this.ndcY = -(clientY / this.viewportH) * NDC_SCALE + NDC_OFFSET;
   }
 
   private syncFireHeld(): void {
@@ -292,6 +331,16 @@ export class TouchInputProvider implements InputProvider {
   private pendingConfirm = false;
   private ndcX = 0;
   private ndcY = 0;
+  private viewportW = Math.max(window.innerWidth, 1);
+  private viewportH = Math.max(window.innerHeight, 1);
+  private lastRayNdcX = Number.NaN;
+  private lastRayNdcY = Number.NaN;
+  private lastCamX = Number.NaN;
+  private lastCamY = Number.NaN;
+  private lastCamZ = Number.NaN;
+  private lastCamQx = Number.NaN;
+  private lastCamQy = Number.NaN;
+  private lastCamQz = Number.NaN;
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
@@ -304,6 +353,8 @@ export class TouchInputProvider implements InputProvider {
     window.addEventListener('touchmove', this.onTouchMove, { passive: false });
     window.addEventListener('touchend', this.onTouchEnd, { passive: true });
     window.addEventListener('touchcancel', this.onTouchEnd, { passive: true });
+    window.addEventListener('resize', this.onViewportResize, { passive: true });
+    window.addEventListener('orientationchange', this.onViewportResize, { passive: true });
   }
 
   public onUserGesture(callback: () => void): void {
@@ -314,6 +365,29 @@ export class TouchInputProvider implements InputProvider {
     if (!this.state.hasPointer) {
       return;
     }
+    const p = camera.position;
+    const q = camera.quaternion;
+    if (
+      this.ndcX === this.lastRayNdcX &&
+      this.ndcY === this.lastRayNdcY &&
+      p.x === this.lastCamX &&
+      p.y === this.lastCamY &&
+      p.z === this.lastCamZ &&
+      q.x === this.lastCamQx &&
+      q.y === this.lastCamQy &&
+      q.z === this.lastCamQz
+    ) {
+      return;
+    }
+    this.lastRayNdcX = this.ndcX;
+    this.lastRayNdcY = this.ndcY;
+    this.lastCamX = p.x;
+    this.lastCamY = p.y;
+    this.lastCamZ = p.z;
+    this.lastCamQx = q.x;
+    this.lastCamQy = q.y;
+    this.lastCamQz = q.z;
+
     this.pointerNdc.set(this.ndcX, this.ndcY);
     this.raycaster.setFromCamera(this.pointerNdc, camera);
     const hit = this.raycaster.ray.intersectPlane(this.groundPlane, this.hitPoint);
@@ -346,16 +420,22 @@ export class TouchInputProvider implements InputProvider {
     window.removeEventListener('touchmove', this.onTouchMove);
     window.removeEventListener('touchend', this.onTouchEnd);
     window.removeEventListener('touchcancel', this.onTouchEnd);
+    window.removeEventListener('resize', this.onViewportResize);
+    window.removeEventListener('orientationchange', this.onViewportResize);
   }
+
+  private readonly onViewportResize = (): void => {
+    this.viewportW = Math.max(window.innerWidth, 1);
+    this.viewportH = Math.max(window.innerHeight, 1);
+    this.lastRayNdcX = Number.NaN;
+  };
 
   private updateFromTouch(touch: Touch): void {
     this.state.screenX = touch.clientX;
     this.state.screenY = touch.clientY;
     this.state.hasPointer = true;
-    const width = Math.max(window.innerWidth, 1);
-    const height = Math.max(window.innerHeight, 1);
-    this.ndcX = (touch.clientX / width) * NDC_SCALE - NDC_OFFSET;
-    this.ndcY = -(touch.clientY / height) * NDC_SCALE + NDC_OFFSET;
+    this.ndcX = (touch.clientX / this.viewportW) * NDC_SCALE - NDC_OFFSET;
+    this.ndcY = -(touch.clientY / this.viewportH) * NDC_SCALE + NDC_OFFSET;
   }
 
   private readonly onTouchStart = (e: TouchEvent): void => {
@@ -444,10 +524,10 @@ export class HybridInputProvider implements InputProvider {
       this.preferTouch = false;
     }
 
-    this.desktop.updateAim(camera);
-    this.touch.updateAim(camera);
+    const active = this.preferTouch
+      ? (this.touch.updateAim(camera), tState)
+      : (this.desktop.updateAim(camera), dState);
 
-    const active = this.preferTouch ? this.touch.getState() : this.desktop.getState();
     this.mergedState.aimX = active.aimX;
     this.mergedState.aimZ = active.aimZ;
     this.mergedState.screenX = active.screenX;

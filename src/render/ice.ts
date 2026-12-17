@@ -79,16 +79,29 @@ function drawRinkMarkings(ctx: CanvasRenderingContext2D, size: number): void {
 
 function drawFrostNoise(ctx: CanvasRenderingContext2D, size: number): void {
   ctx.save();
-  for (let i = 0; i < CFG.art.iceNoiseDots; i++) {
+  const brightStyle = `rgba(255, 255, 255, ${CFG.art.iceNoiseAlpha})`;
+  const darkStyle = `rgba(30, 75, 105, ${CFG.art.iceNoiseAlpha})`;
+  const halfDots = Math.floor(CFG.art.iceNoiseDots * HALF);
+
+  ctx.fillStyle = brightStyle;
+  ctx.beginPath();
+  for (let i = 0; i < halfDots; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    const bright = Math.random() > HALF;
-    ctx.fillStyle = bright
-      ? `rgba(255, 255, 255, ${CFG.art.iceNoiseAlpha})`
-      : `rgba(30, 75, 105, ${CFG.art.iceNoiseAlpha})`;
     const dotSize = randRange(1, 2.6);
-    ctx.fillRect(x, y, dotSize, dotSize);
+    ctx.rect(x, y, dotSize, dotSize);
   }
+  ctx.fill();
+
+  ctx.fillStyle = darkStyle;
+  ctx.beginPath();
+  for (let i = halfDots; i < CFG.art.iceNoiseDots; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const dotSize = randRange(1, 2.6);
+    ctx.rect(x, y, dotSize, dotSize);
+  }
+  ctx.fill();
   ctx.restore();
 }
 

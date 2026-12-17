@@ -1,11 +1,32 @@
 import * as THREE from 'three';
 import { CFG } from '../config';
+import { detectTouchDevice } from '../core/input';
 import { buildOctagonVertices, WallSegment } from '../game/physics';
 import { generateIceTexture } from './ice';
 import { SharedMaterials } from './materials';
 
 const HALF = 0.5;
 const DIAMETER_SCALE = 2;
+
+function computeEffectivePixelRatio(
+  width: number,
+  height: number,
+  isMobile: boolean
+): number {
+  const rawDpr = window.devicePixelRatio || 1;
+  const maxDpr = isMobile
+    ? CFG.renderer.mobileMaxPixelRatio
+    : CFG.renderer.maxPixelRatio;
+  let dpr = Math.min(rawDpr, maxDpr);
+
+  if (isMobile) {
+    const logicalPixels = Math.max(1, width * height);
+    const maxBudgetDpr = Math.sqrt(CFG.renderer.mobileMaxPixels / logicalPixels);
+    dpr = Math.min(dpr, Math.max(1, maxBudgetDpr));
+  }
+
+  return Math.max(1, dpr);
+}
 
 function createOctagonFloorGeometry(
   circumradius: number,
@@ -51,6 +72,7 @@ export interface ArenaScene {
     instant?: boolean
   ) => void;
   updatePalette: (frameDt: number) => void;
+  warmup: (camera: THREE.Camera) => void;
   dispose: () => void;
 }
 
@@ -59,12 +81,21 @@ export function createArenaScene(
   walls: readonly WallSegment[],
   onResize: (width: number, height: number) => void
 ): ArenaScene {
+  const isMobile =
+    detectTouchDevice() ||
+    (typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches);
+
   const renderer = new THREE.WebGLRenderer({
     antialias: CFG.renderer.antialias,
     powerPreference: CFG.renderer.powerPreference,
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, CFG.renderer.maxPixelRatio));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  const initWidth = Math.max(1, window.innerWidth);
+  const initHeight = Math.max(1, window.innerHeight);
+  renderer.setPixelRatio(
+    computeEffectivePixelRatio(initWidth, initHeight, isMobile)
+  );
+  renderer.setSize(initWidth, initHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   container.appendChild(renderer.domElement);
 
@@ -89,13 +120,20 @@ export function createArenaScene(
   dirLight.position.set(CFG.art.dirLightX, CFG.art.dirLightY, CFG.art.dirLightZ);
   scene.add(dirLight);
 
-  const apronGeo = new THREE.CircleGeometry(
+  const apronInnerRadius = Math.max(
+    1,
+    CFG.arena.circumradius * Math.cos(Math.PI / CFG.arena.sides) - 0.5
+  );
+  const apronGeo = new THREE.RingGeometry(
+    apronInnerRadius,
     CFG.arena.outerApronRadius,
     CFG.arena.outerApronSegments
   );
   apronGeo.rotateX(-Math.PI * HALF);
   const apronMesh = new THREE.Mesh(apronGeo, materials.apron);
   apronMesh.position.y = CFG.arena.outerApronY;
+  apronMesh.matrixAutoUpdate = false;
+  apronMesh.updateMatrix();
   scene.add(apronMesh);
 
   const iceTexture = generateIceTexture(renderer.capabilities.getMaxAnisotropy());
@@ -106,6 +144,8 @@ export function createArenaScene(
   });
   const floorGeo = createOctagonFloorGeometry(CFG.arena.circumradius, CFG.arena.sides);
   const floorMesh = new THREE.Mesh(floorGeo, iceMaterial);
+  floorMesh.matrixAutoUpdate = false;
+  floorMesh.updateMatrix();
   scene.add(floorMesh);
 
   const thickness = CFG.arena.wallThickness;
@@ -115,25 +155,55 @@ export function createArenaScene(
   const stripDepth = Math.max(thickness - CFG.arena.neonStripInset * DIAMETER_SCALE, stripHeight);
 
   const arenaGroup = new THREE.Group();
-  for (let i = 0; i < walls.length; i++) {
+  const wallCount = walls.length;
+  const sharedBoxLength =
+    (walls[0]?.length ?? 0) + cornerExtension * DIAMETER_SCALE;
+  const sharedWallGeo = new THREE.BoxGeometry(sharedBoxLength, wallHeight, thickness);
+  const sharedNeonGeo = new THREE.BoxGeometry(sharedBoxLength, stripHeight, stripDepth);
+
+  const wallInstanced = new THREE.InstancedMesh(
+    sharedWallGeo,
+    materials.wall,
+    wallCount
+  );
+  const neonInstanced = new THREE.InstancedMesh(
+    sharedNeonGeo,
+    materials.wallNeon,
+    wallCount
+  );
+
+  const wallDummy = new THREE.Object3D();
+  for (let i = 0; i < wallCount; i++) {
     const w = walls[i]!;
     const boxLength = w.length + cornerExtension * DIAMETER_SCALE;
-
-    const wallGeo = new THREE.BoxGeometry(boxLength, wallHeight, thickness);
-    const wallMesh = new THREE.Mesh(wallGeo, materials.wall);
-
+    const scaleX = sharedBoxLength > 0 ? boxLength / sharedBoxLength : 1;
     const centerX = w.midX - w.nx * thickness * HALF;
     const centerZ = w.midZ - w.nz * thickness * HALF;
-    wallMesh.position.set(centerX, wallHeight * HALF, centerZ);
-    wallMesh.rotation.y = -w.angle;
-    arenaGroup.add(wallMesh);
 
-    const neonGeo = new THREE.BoxGeometry(boxLength, stripHeight, stripDepth);
-    const neonMesh = new THREE.Mesh(neonGeo, materials.wallNeon);
-    neonMesh.position.set(centerX, wallHeight + stripHeight * HALF, centerZ);
-    neonMesh.rotation.y = -w.angle;
-    arenaGroup.add(neonMesh);
+    wallDummy.position.set(centerX, wallHeight * HALF, centerZ);
+    wallDummy.rotation.set(0, -w.angle, 0);
+    wallDummy.scale.set(scaleX, 1, 1);
+    wallDummy.updateMatrix();
+    wallInstanced.setMatrixAt(i, wallDummy.matrix);
+
+    wallDummy.position.set(centerX, wallHeight + stripHeight * HALF, centerZ);
+    wallDummy.updateMatrix();
+    neonInstanced.setMatrixAt(i, wallDummy.matrix);
   }
+  wallInstanced.instanceMatrix.needsUpdate = true;
+  wallInstanced.matrixAutoUpdate = false;
+  wallInstanced.updateMatrix();
+  wallInstanced.frustumCulled = false;
+
+  neonInstanced.instanceMatrix.needsUpdate = true;
+  neonInstanced.matrixAutoUpdate = false;
+  neonInstanced.updateMatrix();
+  neonInstanced.frustumCulled = false;
+
+  arenaGroup.add(wallInstanced);
+  arenaGroup.add(neonInstanced);
+  arenaGroup.matrixAutoUpdate = false;
+  arenaGroup.updateMatrix();
   scene.add(arenaGroup);
 
   const handleResize = (): void => {
@@ -146,7 +216,9 @@ export function createArenaScene(
       1,
       Math.round(container.clientHeight || (vv ? vv.height : window.innerHeight))
     );
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, CFG.renderer.maxPixelRatio));
+    renderer.setPixelRatio(
+      computeEffectivePixelRatio(width, height, isMobile)
+    );
     renderer.setSize(width, height);
     onResize(width, height);
   };
@@ -227,6 +299,84 @@ export function createArenaScene(
     applyColorsNow();
   };
 
+  const warmup = (camera: THREE.Camera): void => {
+    const savedVisibility: Array<{ obj: THREE.Object3D; visible: boolean }> = [];
+    const savedFrustum: Array<{ obj: THREE.Object3D; culled: boolean }> = [];
+    const savedInstancedCounts: Array<{ mesh: THREE.InstancedMesh; count: number }> = [];
+    const savedDrawRanges: Array<{ geo: THREE.BufferGeometry; start: number; count: number }> = [];
+
+    scene.traverse((obj) => {
+      if (!obj.visible) {
+        savedVisibility.push({ obj, visible: false });
+        obj.visible = true;
+      }
+      if (obj.frustumCulled) {
+        savedFrustum.push({ obj, culled: true });
+        obj.frustumCulled = false;
+      }
+      if (obj instanceof THREE.InstancedMesh && obj.count === 0) {
+        savedInstancedCounts.push({ mesh: obj, count: 0 });
+        obj.count = 1;
+      } else if (
+        obj instanceof THREE.Mesh &&
+        obj.geometry.drawRange.count === 0
+      ) {
+        savedDrawRanges.push({
+          geo: obj.geometry,
+          start: obj.geometry.drawRange.start,
+          count: 0,
+        });
+        obj.geometry.setDrawRange(0, 6);
+      }
+    });
+
+    // Include materials that are only swapped onto meshes mid-combat
+    const warmupGeo = new THREE.BoxGeometry(0.001, 0.001, 0.001);
+    const swappedMaterials: readonly THREE.Material[] = [
+      materials.playerHurt,
+      materials.enemyElite,
+      materials.hitFlash,
+      materials.mineBeaconHot,
+      materials.pickupRailgun,
+      materials.pickupHealth,
+    ];
+    const tempMeshes: THREE.Mesh[] = [];
+    for (let i = 0; i < swappedMaterials.length; i++) {
+      const m = new THREE.Mesh(warmupGeo, swappedMaterials[i]!);
+      m.position.set(0, -100, 0);
+      m.frustumCulled = false;
+      scene.add(m);
+      tempMeshes.push(m);
+    }
+
+    renderer.compile(scene, camera);
+    renderer.render(scene, camera);
+
+    for (let i = 0; i < tempMeshes.length; i++) {
+      scene.remove(tempMeshes[i]!);
+    }
+    warmupGeo.dispose();
+
+    for (let i = 0; i < savedDrawRanges.length; i++) {
+      const entry = savedDrawRanges[i]!;
+      entry.geo.setDrawRange(entry.start, entry.count);
+    }
+    for (let i = 0; i < savedInstancedCounts.length; i++) {
+      const entry = savedInstancedCounts[i]!;
+      entry.mesh.count = entry.count;
+    }
+    for (let i = 0; i < savedFrustum.length; i++) {
+      const entry = savedFrustum[i]!;
+      entry.obj.frustumCulled = entry.culled;
+    }
+    for (let i = 0; i < savedVisibility.length; i++) {
+      const entry = savedVisibility[i]!;
+      entry.obj.visible = entry.visible;
+    }
+
+    renderer.render(scene, camera);
+  };
+
   const dispose = (): void => {
     window.removeEventListener('resize', handleResize);
     window.removeEventListener('orientationchange', handleResize);
@@ -242,6 +392,7 @@ export function createArenaScene(
     materials,
     setSectorPalette,
     updatePalette,
+    warmup,
     dispose,
   };
 }
