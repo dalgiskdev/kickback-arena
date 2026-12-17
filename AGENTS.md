@@ -1,9 +1,8 @@
 # Kickback Arena — Agent Rules & Project Map
 
 ## Execution & Token-Saving Rules
-- NEVER open a browser, launch browser/testing subagents, or run `npm run dev` / `npm run preview`.
 - Read ONLY the files relevant to the requested task; do not audit unrelated modules.
-- Verify changes strictly via `npm run build` (must pass with 0 TypeScript errors) and `dist/` inspection (< 2 MB total).
+- Verify changes via `npm run build` (must pass with 0 TypeScript errors), `dist/` inspection (< 2 MB total), and browser preview when inspecting UI/layout changes.
 - Keep responses concise (short bullet report only).
 - After a clean build, run `git add .`, create one descriptive commit, and `git push`.
 

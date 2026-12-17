@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>Kickback Arena</title>
     <!-- Poki SDK v2: must stay synchronous and before the module entry. Verify URL against the latest Poki docs. -->
@@ -21,6 +21,9 @@
         --locked: #5d6c78;
         --f: 'Big Shoulders Display', 'Arial Narrow', 'Roboto Condensed',
           'Helvetica Neue', Impact, sans-serif;
+        --ui-scale: 1;
+        --topbar-scale: 1;
+        --edge-pad: clamp(10px, 1.8vmin, 16px);
       }
 
       *,
@@ -37,6 +40,7 @@
       body {
         width: 100%;
         height: 100%;
+        height: 100dvh;
         overflow: hidden;
         background-color: var(--n);
         color: var(--w);
@@ -54,6 +58,7 @@
         inset: 0;
         width: 100%;
         height: 100%;
+        height: 100dvh;
         overflow: hidden;
       }
 
@@ -66,16 +71,24 @@
       #hud-root {
         position: fixed;
         inset: 0;
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
         pointer-events: none;
         overflow: hidden;
         z-index: 10;
+      }
+
+      #hud-root.hud-measuring,
+      #hud-root.hud-measuring * {
+        transition: none !important;
       }
 
       /* Shared Bandy typography helpers */
       .hud-k {
         font-family: var(--f);
         font-weight: 700;
-        font-size: clamp(11px, 1.8vh, 14px);
+        font-size: calc(13px * var(--ui-scale));
         letter-spacing: 0.14em;
         text-transform: uppercase;
         color: var(--muted);
@@ -85,7 +98,7 @@
       .hud-v {
         font-family: var(--f);
         font-weight: 900;
-        font-size: clamp(18px, 2.8vh, 24px);
+        font-size: calc(22px * var(--ui-scale));
         line-height: 1;
         text-transform: uppercase;
         color: var(--w);
@@ -93,19 +106,19 @@
 
       .hud-pn {
         background: var(--n);
-        padding: clamp(8px, 1.3vh, 10px) clamp(10px, 1.8vw, 14px);
+        padding: calc(9px * var(--ui-scale)) calc(13px * var(--ui-scale));
       }
 
       /* Topbar: left stack (HP, weapon, tools) + right stack (score, wave, combo) */
       .hud-topbar {
         position: absolute;
-        top: calc(clamp(10px, 2vh, 16px) + env(safe-area-inset-top, 0px));
-        left: calc(clamp(10px, 2vw, 16px) + env(safe-area-inset-left, 0px));
-        right: calc(clamp(10px, 2vw, 16px) + env(safe-area-inset-right, 0px));
+        top: calc(var(--edge-pad) + env(safe-area-inset-top, 0px));
+        left: calc(var(--edge-pad) + env(safe-area-inset-left, 0px));
+        right: calc(var(--edge-pad) + env(safe-area-inset-right, 0px));
         display: flex;
         justify-content: space-between;
         align-items: flex-start;
-        gap: clamp(8px, 1.5vw, 14px);
+        gap: calc(10px * var(--ui-scale));
         transition: opacity 0.2s ease;
       }
 
@@ -113,35 +126,46 @@
         opacity: 0.28;
       }
 
+      .hud-topbar.menu-hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+
       .hud-left-stack {
         display: flex;
         flex-direction: column;
         align-items: flex-start;
-        gap: clamp(6px, 1.1vh, 10px);
+        gap: calc(8px * var(--ui-scale));
+        transform-origin: top left;
+        transform: translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0)
+          scale(var(--topbar-scale, 1));
+        transition: transform 0.14s ease-out;
       }
 
       .hud-hp-card {
         background: var(--n);
-        padding: clamp(8px, 1.3vh, 10px) clamp(10px, 1.8vw, 14px);
+        padding: calc(9px * var(--ui-scale)) calc(13px * var(--ui-scale));
+        white-space: nowrap;
       }
 
       .hud-hp-header {
         display: flex;
         justify-content: space-between;
         align-items: baseline;
-        gap: 12px;
+        gap: calc(12px * var(--ui-scale));
       }
 
       .hud-hp-blocks {
         display: flex;
-        gap: 5px;
-        margin-top: 8px;
+        gap: calc(5px * var(--ui-scale));
+        margin-top: calc(7px * var(--ui-scale));
       }
 
       .hud-hp-blocks i {
         display: block;
-        width: clamp(14px, 2.2vw, 18px);
-        height: clamp(16px, 2.5vh, 20px);
+        width: calc(17px * var(--ui-scale));
+        height: calc(19px * var(--ui-scale));
         background: var(--w);
         font-style: normal;
         transition: background-color 0.1s linear;
@@ -157,15 +181,17 @@
 
       .hud-weapon-card {
         background: var(--n);
-        padding: clamp(6px, 1.1vh, 8px) clamp(10px, 1.8vw, 14px);
+        padding: calc(7px * var(--ui-scale)) calc(13px * var(--ui-scale));
         font-family: var(--f);
         font-weight: 900;
-        font-size: clamp(16px, 2.5vh, 20px);
+        font-size: calc(19px * var(--ui-scale));
         line-height: 1;
         letter-spacing: 0.04em;
         text-transform: uppercase;
         color: var(--w);
         white-space: nowrap;
+        transform: translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0);
+        transition: transform 0.14s ease-out;
       }
 
       .hud-weapon-card.weapon-minigun {
@@ -178,20 +204,22 @@
 
       .hud-controls {
         display: flex;
-        gap: 8px;
+        gap: calc(7px * var(--ui-scale));
         align-items: center;
+        transform: translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0);
+        transition: transform 0.14s ease-out;
       }
 
       .hud-tool-btn {
-        width: clamp(38px, 5.4vh, 44px);
-        height: clamp(38px, 5.4vh, 44px);
+        width: max(36px, calc(42px * var(--ui-scale)));
+        height: max(36px, calc(42px * var(--ui-scale)));
         padding: 0;
         border: 0;
         background: var(--n);
         color: var(--w);
         font-family: var(--f);
         font-weight: 900;
-        font-size: clamp(18px, 2.6vh, 22px);
+        font-size: calc(20px * var(--ui-scale));
         line-height: 1;
         text-transform: uppercase;
         display: grid;
@@ -223,20 +251,25 @@
         display: flex;
         flex-direction: column;
         align-items: flex-end;
-        gap: clamp(6px, 1.1vh, 10px);
+        gap: calc(8px * var(--ui-scale));
+        transform-origin: top right;
+        transform: translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0)
+          scale(var(--topbar-scale, 1));
+        transition: transform 0.14s ease-out;
       }
 
       .hud-score-card {
         background: var(--n);
-        padding: clamp(8px, 1.3vh, 10px) clamp(10px, 1.8vw, 14px);
+        padding: calc(9px * var(--ui-scale)) calc(13px * var(--ui-scale));
         text-align: right;
+        white-space: nowrap;
       }
 
       .hud-score-val {
-        margin-top: 4px;
+        margin-top: calc(4px * var(--ui-scale));
         font-family: var(--f);
         font-weight: 900;
-        font-size: clamp(44px, 9.5vh, 84px);
+        font-size: calc(68px * var(--ui-scale));
         line-height: 0.85;
         color: var(--w);
         font-variant-numeric: tabular-nums;
@@ -244,46 +277,52 @@
 
       .hud-wave-card {
         background: var(--n);
-        padding: clamp(6px, 1.1vh, 8px) clamp(10px, 1.8vw, 14px);
+        padding: calc(7px * var(--ui-scale)) calc(13px * var(--ui-scale));
         font-family: var(--f);
         font-weight: 900;
-        font-size: clamp(16px, 2.5vh, 20px);
+        font-size: calc(19px * var(--ui-scale));
         line-height: 1;
         letter-spacing: 0.04em;
         text-transform: uppercase;
         color: var(--w);
         white-space: nowrap;
         text-align: right;
+        transform: translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0);
+        transition: transform 0.14s ease-out;
       }
 
       @keyframes comboPop {
         0% {
-          transform: scale(1.14);
+          scale: 1.12;
         }
         100% {
-          transform: scale(1);
+          scale: 1;
         }
       }
 
       .hud-combo-box {
         background: var(--n);
-        padding: 6px 12px 8px;
+        padding: calc(6px * var(--ui-scale)) calc(12px * var(--ui-scale))
+          calc(7px * var(--ui-scale));
         color: var(--w);
         font-family: var(--f);
-        font-size: clamp(14px, 2.2vh, 18px);
+        font-size: calc(16px * var(--ui-scale));
         font-weight: 900;
         letter-spacing: 0.08em;
         text-transform: uppercase;
         text-align: right;
+        white-space: nowrap;
         border-right: 4px solid var(--r);
         opacity: 0;
-        transform: scale(0.95);
+        transform: translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0)
+          scale(0.95);
         transition: opacity 0.14s ease, transform 0.14s ease;
       }
 
       .hud-combo-box.visible {
         opacity: 1;
-        transform: scale(1);
+        transform: translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0)
+          scale(1);
       }
 
       .hud-combo-box.pop {
@@ -322,28 +361,32 @@
 
       /* Wave banner */
       .hud-wave-banner {
+        --banner-anim-scale: 0.96;
         position: absolute;
-        top: 38%;
+        top: 40%;
         left: 50%;
-        transform: translate(-50%, -50%) scale(0.96);
-        width: min(440px, calc(100vw - 28px));
-        padding: clamp(18px, 3.2vh, 26px) clamp(16px, 3vw, 24px);
+        transform: translate(-50%, -50%)
+          translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0)
+          scale(calc(var(--banner-anim-scale) * var(--avoid-scale, 1)));
+        width: min(calc(420px * var(--ui-scale)), calc(100% - 24px));
+        padding: calc(20px * var(--ui-scale)) calc(18px * var(--ui-scale));
         background: var(--n);
         color: var(--w);
         text-align: center;
         opacity: 0;
-        transition: opacity 0.2s ease, transform 0.2s ease;
+        transition: opacity 0.2s ease, transform 0.18s ease-out;
+        z-index: 12;
       }
 
       .hud-wave-banner.visible {
+        --banner-anim-scale: 1;
         opacity: 1;
-        transform: translate(-50%, -50%) scale(1);
       }
 
       .hud-wave-banner-title {
         font-family: var(--f);
         font-weight: 900;
-        font-size: clamp(52px, 13vh, 110px);
+        font-size: calc(88px * var(--ui-scale));
         line-height: 0.85;
         text-transform: uppercase;
         color: var(--w);
@@ -354,9 +397,9 @@
       }
 
       .hud-wave-banner-sub {
-        margin-top: 12px;
+        margin-top: calc(10px * var(--ui-scale));
         font-family: var(--f);
-        font-size: clamp(12px, 2vh, 15px);
+        font-size: calc(14px * var(--ui-scale));
         font-weight: 700;
         letter-spacing: 0.14em;
         text-transform: uppercase;
@@ -368,14 +411,17 @@
       .hud-countdown {
         display: none;
         position: absolute;
-        top: 46%;
+        top: 48%;
         left: 50%;
-        transform: translate(-50%, -50%);
-        padding: 18px 32px;
+        transform: translate(-50%, -50%)
+          translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0)
+          scale(var(--avoid-scale, 1));
+        padding: calc(16px * var(--ui-scale)) calc(28px * var(--ui-scale));
         background: var(--n);
         text-align: center;
         pointer-events: none;
-        z-index: 15;
+        z-index: 16;
+        transition: transform 0.14s ease-out;
       }
 
       .hud-countdown.visible {
@@ -384,16 +430,16 @@
 
       .hud-countdown-num {
         font-family: var(--f);
-        font-size: clamp(72px, 14vh, 116px);
+        font-size: calc(96px * var(--ui-scale));
         font-weight: 900;
         line-height: 0.85;
         color: var(--w);
       }
 
       .hud-countdown-sub {
-        margin-top: 10px;
+        margin-top: calc(8px * var(--ui-scale));
         font-family: var(--f);
-        font-size: 14px;
+        font-size: calc(13px * var(--ui-scale));
         font-weight: 700;
         letter-spacing: 0.16em;
         text-transform: uppercase;
@@ -404,28 +450,33 @@
       .hud-unlock-stack {
         position: absolute;
         top: auto;
-        bottom: calc(clamp(68px, 14vh, 120px) + env(safe-area-inset-bottom, 0px));
+        bottom: calc(
+          max(64px, calc(74px * var(--ui-scale))) + env(safe-area-inset-bottom, 0px)
+        );
         left: 50%;
-        transform: translateX(-50%);
+        transform: translateX(-50%)
+          translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0)
+          scale(var(--avoid-scale, 1));
         width: max-content;
-        max-width: calc(100vw - 28px);
+        max-width: calc(100% - 24px);
         display: flex;
         flex-direction: column;
         gap: 6px;
         align-items: center;
         pointer-events: none;
         z-index: 14;
+        transition: transform 0.14s ease-out;
       }
 
       .hud-unlock-toast {
-        padding: 8px 16px;
-        max-width: calc(100vw - 28px);
+        padding: calc(7px * var(--ui-scale)) calc(14px * var(--ui-scale));
+        max-width: calc(100vw - 24px);
         text-align: center;
         background: var(--n);
         border-left: 4px solid var(--r);
         color: var(--w);
         font-family: var(--f);
-        font-size: clamp(14px, 2.4vh, 18px);
+        font-size: calc(16px * var(--ui-scale));
         font-weight: 900;
         letter-spacing: 0.1em;
         text-transform: uppercase;
@@ -435,21 +486,27 @@
       /* Pickup / status toast */
       .hud-toast {
         position: absolute;
-        top: 28%;
+        top: 26%;
         left: 50%;
-        transform: translate(-50%, -50%);
-        padding: 8px 18px;
+        transform: translate(-50%, -50%)
+          translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0)
+          scale(var(--avoid-scale, 1));
+        padding: calc(7px * var(--ui-scale)) calc(16px * var(--ui-scale));
         background: var(--n);
         border-left: 4px solid var(--r);
         color: var(--w);
         font-family: var(--f);
-        font-size: clamp(18px, 3vh, 24px);
+        font-size: calc(21px * var(--ui-scale));
         font-weight: 900;
         letter-spacing: 0.1em;
         text-transform: uppercase;
         white-space: nowrap;
+        max-width: calc(100% - 24px);
+        overflow: hidden;
+        text-overflow: ellipsis;
         opacity: 0;
-        transition: opacity 0.18s ease;
+        transition: opacity 0.18s ease, transform 0.14s ease-out;
+        z-index: 13;
       }
 
       .hud-toast.visible {
@@ -460,26 +517,31 @@
       .hud-hint {
         position: absolute;
         left: 50%;
-        bottom: calc(clamp(14px, 2.5vh, 22px) + env(safe-area-inset-bottom, 0px));
-        transform: translateX(-50%);
-        width: min(420px, calc(100vw - 28px));
-        padding: 10px 14px;
+        bottom: calc(var(--edge-pad) + env(safe-area-inset-bottom, 0px));
+        transform: translateX(-50%)
+          translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0)
+          scale(var(--avoid-scale, 1));
+        width: min(calc(400px * var(--ui-scale)), calc(100% - 24px));
+        padding: calc(9px * var(--ui-scale)) calc(14px * var(--ui-scale));
         background: var(--n);
         color: var(--w);
         font-family: var(--f);
-        font-size: clamp(16px, 2.6vh, 20px);
+        font-size: calc(19px * var(--ui-scale));
         font-weight: 900;
         line-height: 1.05;
         letter-spacing: 0.06em;
         text-transform: uppercase;
         text-align: center;
-        transition: opacity 0.35s ease, transform 0.35s ease;
+        transition: opacity 0.3s ease, transform 0.2s ease-out;
         opacity: 1;
+        z-index: 11;
       }
 
       .hud-hint.hidden {
         opacity: 0;
-        transform: translateX(-50%) translateY(10px);
+        transform: translateX(-50%)
+          translate3d(var(--avoid-x, 0px), calc(var(--avoid-y, 0px) + 10px), 0)
+          scale(var(--avoid-scale, 1));
       }
 
       /* Modals (Menu, Pause, Game Over) */
@@ -488,15 +550,21 @@
         position: absolute;
         top: 50%;
         left: 50%;
-        transform: translate(-50%, -50%);
-        width: min(400px, calc(100vw - 28px));
-        max-height: calc(100vh - 28px);
+        transform: translate(-50%, -50%)
+          translate3d(var(--avoid-x, 0px), var(--avoid-y, 0px), 0)
+          scale(var(--avoid-scale, 1));
+        width: min(calc(396px * var(--ui-scale)), calc(100% - 24px));
+        max-height: calc(
+          100% - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+        );
         overflow-y: auto;
-        padding: clamp(20px, 3.6vh, 30px) clamp(18px, 3.6vw, 24px);
+        padding: calc(26px * var(--ui-scale)) calc(22px * var(--ui-scale));
         background: var(--n);
         text-align: left;
         opacity: 0;
         pointer-events: none;
+        z-index: 20;
+        transition: transform 0.14s ease-out;
       }
 
       .hud-modal.visible {
@@ -507,7 +575,7 @@
 
       .hud-modal-title {
         font-family: var(--f);
-        font-size: clamp(46px, 9vh, 72px);
+        font-size: calc(64px * var(--ui-scale));
         font-weight: 900;
         line-height: 0.86;
         letter-spacing: 0.01em;
@@ -520,9 +588,9 @@
       }
 
       .hud-modal-tagline {
-        margin-top: 12px;
+        margin-top: calc(11px * var(--ui-scale));
         font-family: var(--f);
-        font-size: clamp(12px, 1.9vh, 14px);
+        font-size: calc(13px * var(--ui-scale));
         font-weight: 700;
         letter-spacing: 0.14em;
         text-transform: uppercase;
@@ -530,9 +598,9 @@
       }
 
       .hud-modal-controls-hint {
-        margin-top: 10px;
+        margin-top: calc(9px * var(--ui-scale));
         font-family: var(--f);
-        font-size: clamp(11px, 1.7vh, 13px);
+        font-size: calc(12px * var(--ui-scale));
         font-weight: 700;
         line-height: 1.35;
         letter-spacing: 0.1em;
@@ -541,9 +609,9 @@
       }
 
       .hud-sub-prompt {
-        margin-top: 10px;
+        margin-top: calc(9px * var(--ui-scale));
         font-family: var(--f);
-        font-size: clamp(11px, 1.7vh, 13px);
+        font-size: calc(12px * var(--ui-scale));
         font-weight: 700;
         letter-spacing: 0.14em;
         text-transform: uppercase;
@@ -554,8 +622,8 @@
       .hud-menu-actions {
         display: flex;
         align-items: stretch;
-        gap: 10px;
-        margin-top: clamp(14px, 2.6vh, 22px);
+        gap: calc(10px * var(--ui-scale));
+        margin-top: calc(18px * var(--ui-scale));
         width: 100%;
       }
 
@@ -563,12 +631,13 @@
       .hud-secondary-btn {
         font-family: var(--f);
         font-weight: 900;
-        font-size: clamp(22px, 3.6vh, 32px);
+        font-size: calc(28px * var(--ui-scale));
         line-height: 1;
         letter-spacing: 0.03em;
         text-transform: uppercase;
         border: 0;
-        padding: clamp(11px, 1.8vh, 14px) 14px;
+        min-height: max(42px, calc(48px * var(--ui-scale)));
+        padding: calc(11px * var(--ui-scale)) calc(14px * var(--ui-scale));
         cursor: pointer;
         pointer-events: none;
         display: inline-flex;
@@ -636,15 +705,15 @@
       }
 
       .hud-wave-chip {
-        min-width: 44px;
-        height: 36px;
+        min-width: max(40px, calc(44px * var(--ui-scale)));
+        height: max(34px, calc(36px * var(--ui-scale)));
         padding: 0 10px;
         border: 0;
         background: none;
         box-shadow: inset 0 0 0 2px var(--dim);
         color: var(--w);
         font-family: var(--f);
-        font-size: 18px;
+        font-size: calc(17px * var(--ui-scale));
         font-weight: 900;
         letter-spacing: 0.04em;
         text-transform: uppercase;
@@ -665,22 +734,22 @@
 
       /* Cosmetics strip */
       .hud-cosmetics-strip {
-        margin-top: clamp(14px, 2.4vh, 22px);
+        margin-top: calc(18px * var(--ui-scale));
         display: flex;
         flex-direction: column;
-        gap: clamp(12px, 2vh, 18px);
+        gap: calc(14px * var(--ui-scale));
       }
 
       .hud-cosmetic-row {
         display: flex;
         flex-direction: column;
         align-items: flex-start;
-        gap: 8px;
+        gap: calc(7px * var(--ui-scale));
       }
 
       .hud-cosmetic-label {
         font-family: var(--f);
-        font-size: clamp(12px, 1.8vh, 14px);
+        font-size: calc(13px * var(--ui-scale));
         font-weight: 700;
         letter-spacing: 0.14em;
         text-transform: uppercase;
@@ -689,18 +758,19 @@
 
       .hud-cosmetic-swatches {
         display: flex;
-        gap: 8px;
+        gap: calc(8px * var(--ui-scale));
         flex-wrap: wrap;
       }
 
       .hud-swatch-btn {
         border: 0;
-        padding: 6px 14px;
+        padding: calc(6px * var(--ui-scale)) calc(13px * var(--ui-scale));
+        min-height: max(32px, calc(34px * var(--ui-scale)));
         background: none;
         box-shadow: inset 0 0 0 2px var(--w);
         color: var(--w);
         font-family: var(--f);
-        font-size: clamp(16px, 2.4vh, 20px);
+        font-size: calc(18px * var(--ui-scale));
         font-weight: 900;
         line-height: 1;
         letter-spacing: 0.04em;
@@ -730,8 +800,9 @@
       }
 
       .hud-swatch-btn.sq {
-        width: 34px;
-        height: 34px;
+        width: max(32px, calc(34px * var(--ui-scale)));
+        height: max(32px, calc(34px * var(--ui-scale)));
+        min-height: 0;
         padding: 0;
         box-shadow: none;
       }
@@ -749,10 +820,10 @@
       /* Pause & Game Over actions */
       .hud-pause-actions,
       .hud-go-actions {
-        margin-top: clamp(14px, 2.6vh, 22px);
+        margin-top: calc(18px * var(--ui-scale));
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: calc(9px * var(--ui-scale));
         width: 100%;
       }
 
@@ -767,18 +838,18 @@
       .hud-stats-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 8px;
-        margin-top: clamp(14px, 2.4vh, 20px);
+        gap: calc(8px * var(--ui-scale));
+        margin-top: calc(16px * var(--ui-scale));
       }
 
       .hud-stat-box {
-        padding: 10px 8px;
+        padding: calc(9px * var(--ui-scale)) calc(7px * var(--ui-scale));
         box-shadow: inset 0 0 0 2px var(--dim);
       }
 
       .hud-stat-label {
         font-family: var(--f);
-        font-size: 12px;
+        font-size: calc(12px * var(--ui-scale));
         font-weight: 700;
         letter-spacing: 0.14em;
         text-transform: uppercase;
@@ -786,9 +857,9 @@
       }
 
       .hud-stat-value {
-        margin-top: 6px;
+        margin-top: calc(5px * var(--ui-scale));
         font-family: var(--f);
-        font-size: clamp(24px, 4.2vh, 34px);
+        font-size: calc(28px * var(--ui-scale));
         font-weight: 900;
         line-height: 0.9;
         color: var(--w);
@@ -799,21 +870,83 @@
         color: var(--r);
       }
 
-      @media (max-height: 440px) {
-        .hud-modal {
-          padding: 14px 16px;
-        }
-        .hud-modal-title {
-          font-size: 36px;
-        }
-        .hud-action-btn,
-        .hud-secondary-btn {
-          font-size: 20px;
-          padding: 8px 12px;
-        }
-        .hud-score-val {
-          font-size: 38px;
-        }
+      /* Mobile Portrait specific refinements */
+      #hud-root[data-device='mobile'][data-orientation='portrait'] .hud-score-val {
+        font-size: calc(58px * var(--ui-scale));
+      }
+
+      #hud-root[data-device='mobile'][data-orientation='portrait'] .hud-wave-banner-title {
+        font-size: calc(74px * var(--ui-scale));
+      }
+
+      /* Mobile Landscape / Short viewport compact layout */
+      #hud-root[data-compact='true'] .hud-score-val {
+        font-size: calc(44px * var(--ui-scale));
+      }
+
+      #hud-root[data-compact='true'] .hud-wave-banner {
+        top: 46%;
+        padding: calc(12px * var(--ui-scale)) calc(14px * var(--ui-scale));
+      }
+
+      #hud-root[data-compact='true'] .hud-wave-banner-title {
+        font-size: calc(56px * var(--ui-scale));
+      }
+
+      #hud-root[data-compact='true'] .hud-modal {
+        padding: calc(14px * var(--ui-scale)) calc(16px * var(--ui-scale));
+        width: min(440px, calc(100% - 20px));
+      }
+
+      #hud-root[data-compact='true'] .hud-modal-title {
+        font-size: calc(40px * var(--ui-scale));
+      }
+
+      #hud-root[data-compact='true'] .hud-modal-tagline {
+        margin-top: 6px;
+      }
+
+      #hud-root[data-compact='true'] .hud-menu-actions {
+        margin-top: 10px;
+      }
+
+      #hud-root[data-compact='true'] .hud-cosmetics-strip {
+        margin-top: 10px;
+        gap: 10px;
+      }
+
+      #hud-root[data-compact='true'] .hud-cosmetic-row {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      #hud-root[data-compact='true'] .hud-swatch-btn.sq.selected {
+        outline: 2px solid var(--w);
+        outline-offset: 2px;
+      }
+
+      #hud-root[data-compact='true'] .hud-sub-prompt,
+      #hud-root[data-compact='true'] .hud-modal-controls-hint {
+        margin-top: 5px;
+      }
+
+      #hud-root[data-compact='true'] .hud-pause-actions,
+      #hud-root[data-compact='true'] .hud-go-actions {
+        flex-direction: row;
+        margin-top: 12px;
+      }
+
+      #hud-root[data-compact='true'] .hud-action-btn,
+      #hud-root[data-compact='true'] .hud-secondary-btn {
+        min-height: 38px;
+        font-size: calc(22px * var(--ui-scale));
+        padding: 8px 12px;
+      }
+
+      #hud-root[data-compact='true'] .hud-stats-grid {
+        margin-top: 10px;
       }
 
       /* Crosshair */

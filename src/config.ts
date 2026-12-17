@@ -831,4 +831,20 @@ export const CFG = {
       minGain: 0.0001,
     },
   },
+
+  hud: {
+    mobileMaxWidthPx: 768,
+    compactHeightPx: 500,
+    edgeMarginPx: 10,
+    collisionGapPx: 10,
+    minTopbarScale: 0.62,
+    minElementScale: 0.65,
+    maxAvoidPasses: 6,
+    desktopRefWidthPx: 1280,
+    desktopRefHeightPx: 720,
+    mobileRefWidthPx: 390,
+    mobileRefHeightPx: 844,
+    minUiScale: 0.72,
+    maxUiScale: 1.18,
+  },
 } as const;

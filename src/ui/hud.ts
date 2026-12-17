@@ -97,8 +97,106 @@ const NDC_HALF = 0.5;
 const POPUP_WORLD_Y = 1.6;
 const PERCENT = 100;
 
+interface LayoutRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+function toLayoutRect(r: DOMRect): LayoutRect {
+  return {
+    left: r.left,
+    top: r.top,
+    right: r.right,
+    bottom: r.bottom,
+    width: r.width,
+    height: r.height,
+  };
+}
+
+function shiftRect(r: LayoutRect, dx: number, dy: number): LayoutRect {
+  return {
+    left: r.left + dx,
+    top: r.top + dy,
+    right: r.right + dx,
+    bottom: r.bottom + dy,
+    width: r.width,
+    height: r.height,
+  };
+}
+
+function overlapArea(a: LayoutRect, b: LayoutRect, gap: number): number {
+  const ox = Math.min(a.right + gap, b.right) - Math.max(a.left - gap, b.left);
+  if (ox <= 0) return 0;
+  const oy = Math.min(a.bottom + gap, b.bottom) - Math.max(a.top - gap, b.top);
+  if (oy <= 0) return 0;
+  return ox * oy;
+}
+
+function totalOverlapArea(
+  r: LayoutRect,
+  obstacles: readonly LayoutRect[],
+  gap: number
+): number {
+  let sum = 0;
+  for (let i = 0; i < obstacles.length; i++) {
+    const obs = obstacles[i];
+    if (obs) {
+      sum += overlapArea(r, obs, gap);
+    }
+  }
+  return sum;
+}
+
+function clampDisplacementToBounds(
+  base: LayoutRect,
+  dx: number,
+  dy: number,
+  bounds: LayoutRect
+): { dx: number; dy: number } {
+  let nextDx = dx;
+  let nextDy = dy;
+  const right = base.right + nextDx;
+  if (right > bounds.right) {
+    nextDx -= right - bounds.right;
+  }
+  if (base.left + nextDx < bounds.left) {
+    nextDx += bounds.left - (base.left + nextDx);
+  }
+  if (base.width > bounds.width) {
+    nextDx = (bounds.left + bounds.right) * 0.5 - (base.left + base.right) * 0.5;
+  }
+
+  const bottom = base.bottom + nextDy;
+  if (bottom > bounds.bottom) {
+    nextDy -= bottom - bounds.bottom;
+  }
+  if (base.top + nextDy < bounds.top) {
+    nextDy += bounds.top - (base.top + nextDy);
+  }
+  if (base.height > bounds.height) {
+    nextDy = (bounds.top + bounds.bottom) * 0.5 - (base.top + base.bottom) * 0.5;
+  }
+  return { dx: nextDx, dy: nextDy };
+}
+
+function resetAvoidVars(el: HTMLElement): void {
+  el.style.setProperty('--avoid-x', '0px');
+  el.style.setProperty('--avoid-y', '0px');
+  el.style.setProperty('--avoid-scale', '1');
+}
+
 export class HudController {
+  private readonly rootEl: HTMLElement;
   private readonly topbarEl: HTMLDivElement;
+  private readonly leftStackEl: HTMLDivElement;
+  private readonly hpCardEl: HTMLDivElement;
+  private readonly controlsEl: HTMLDivElement;
+  private readonly rightStackEl: HTMLDivElement;
+  private readonly scoreCardEl: HTMLDivElement;
   private readonly crosshairEl: HTMLDivElement;
   private readonly hintEl: HTMLDivElement;
   private readonly waveBannerEl: HTMLDivElement;
@@ -163,29 +261,44 @@ export class HudController {
   private lastAmmo = -1;
   private lastHpInt = -1;
   private lastScore = -1;
+  private lastScoreLen = -1;
   private lastBestScore = -1;
   private lastWave = -1;
   private lastHostiles = -1;
   private lastChain = -1;
   private lastMultiplier = 1;
   private hintHidden = false;
+  private layoutDirty = true;
+  private resizeRafId = 0;
+
+  private readonly handleViewportResize = (): void => {
+    this.syncDeviceProfile();
+    this.layoutDirty = true;
+    if (this.resizeRafId === 0) {
+      this.resizeRafId = window.requestAnimationFrame(() => {
+        this.resizeRafId = 0;
+        this.resolveLayoutOverlaps();
+      });
+    }
+  };
 
   public constructor(
     root: HTMLElement,
     callbacks: HudCallbacks,
     cosmetics: CosmeticsManager
   ) {
+    this.rootEl = root;
     this.isTouchDevice = detectTouchDevice();
     this.onWaveSelected = callbacks.onWaveSelected;
     this.topbarEl = document.createElement('div');
-    this.topbarEl.className = 'hud-topbar dimmed';
+    this.topbarEl.className = 'hud-topbar menu-hidden';
 
     // TOP-LEFT STACK: HP blocks, weapon, tool tiles
-    const leftStack = document.createElement('div');
-    leftStack.className = 'hud-left-stack';
+    this.leftStackEl = document.createElement('div');
+    this.leftStackEl.className = 'hud-left-stack';
 
-    const hpCard = document.createElement('div');
-    hpCard.className = 'hud-hp-card';
+    this.hpCardEl = document.createElement('div');
+    this.hpCardEl.className = 'hud-hp-card';
     const hpHeader = document.createElement('div');
     hpHeader.className = 'hud-hp-header hud-k';
     const hpLabel = document.createElement('span');
@@ -202,31 +315,31 @@ export class HudController {
       this.hpBlocksEl.appendChild(seg);
       this.hpBlockEls.push(seg);
     }
-    hpCard.appendChild(hpHeader);
-    hpCard.appendChild(this.hpBlocksEl);
-    leftStack.appendChild(hpCard);
+    this.hpCardEl.appendChild(hpHeader);
+    this.hpCardEl.appendChild(this.hpBlocksEl);
+    this.leftStackEl.appendChild(this.hpCardEl);
 
     this.weaponPillEl = document.createElement('div');
     this.weaponPillEl.className = 'hud-weapon-card';
     this.weaponPillEl.textContent = 'SHOTGUN ∞';
-    leftStack.appendChild(this.weaponPillEl);
+    this.leftStackEl.appendChild(this.weaponPillEl);
 
-    const controls = document.createElement('div');
-    controls.className = 'hud-controls';
+    this.controlsEl = document.createElement('div');
+    this.controlsEl.className = 'hud-controls';
 
     this.muteBtnEl = document.createElement('button');
     this.muteBtnEl.className = 'hud-tool-btn';
     this.muteBtnEl.textContent = 'M';
     this.muteBtnEl.title = 'Mute / Unmute [M]';
     makeUnfocusableButton(this.muteBtnEl, () => callbacks.onMuteClicked());
-    controls.appendChild(this.muteBtnEl);
+    this.controlsEl.appendChild(this.muteBtnEl);
 
     this.pauseBtnEl = document.createElement('button');
     this.pauseBtnEl.className = 'hud-tool-btn';
     this.pauseBtnEl.textContent = 'II';
     this.pauseBtnEl.title = 'Pause [P]';
     makeUnfocusableButton(this.pauseBtnEl, () => callbacks.onPauseClicked());
-    controls.appendChild(this.pauseBtnEl);
+    this.controlsEl.appendChild(this.pauseBtnEl);
 
     if (!this.isTouchDevice) {
       const restartTileBtn = document.createElement('button');
@@ -234,34 +347,34 @@ export class HudController {
       restartTileBtn.textContent = 'R';
       restartTileBtn.title = 'Restart [R]';
       makeUnfocusableButton(restartTileBtn, () => callbacks.onRestartClicked());
-      controls.appendChild(restartTileBtn);
+      this.controlsEl.appendChild(restartTileBtn);
     }
 
-    leftStack.appendChild(controls);
-    this.topbarEl.appendChild(leftStack);
+    this.leftStackEl.appendChild(this.controlsEl);
+    this.topbarEl.appendChild(this.leftStackEl);
 
     // TOP-RIGHT STACK: Scoreboard, Wave/Foes, Combo
-    const rightStack = document.createElement('div');
-    rightStack.className = 'hud-right-stack';
+    this.rightStackEl = document.createElement('div');
+    this.rightStackEl.className = 'hud-right-stack';
 
-    const scoreCard = document.createElement('div');
-    scoreCard.className = 'hud-score-card';
+    this.scoreCardEl = document.createElement('div');
+    this.scoreCardEl.className = 'hud-score-card';
 
     this.bestSubEl = document.createElement('div');
     this.bestSubEl.className = 'hud-k';
     this.bestSubEl.textContent = 'BEST 0';
-    scoreCard.appendChild(this.bestSubEl);
+    this.scoreCardEl.appendChild(this.bestSubEl);
 
     this.scoreValEl = document.createElement('div');
     this.scoreValEl.className = 'hud-score-val';
     this.scoreValEl.textContent = '0';
-    scoreCard.appendChild(this.scoreValEl);
-    rightStack.appendChild(scoreCard);
+    this.scoreCardEl.appendChild(this.scoreValEl);
+    this.rightStackEl.appendChild(this.scoreCardEl);
 
     this.waveSubEl = document.createElement('div');
     this.waveSubEl.className = 'hud-wave-card';
     this.waveSubEl.textContent = 'WAVE 1 · FOES 0';
-    rightStack.appendChild(this.waveSubEl);
+    this.rightStackEl.appendChild(this.waveSubEl);
 
     this.comboBoxEl = document.createElement('div');
     this.comboBoxEl.className = 'hud-combo-box';
@@ -274,9 +387,9 @@ export class HudController {
     comboBar.appendChild(this.comboFillEl);
     this.comboBoxEl.appendChild(this.comboTextEl);
     this.comboBoxEl.appendChild(comboBar);
-    rightStack.appendChild(this.comboBoxEl);
+    this.rightStackEl.appendChild(this.comboBoxEl);
 
-    this.topbarEl.appendChild(rightStack);
+    this.topbarEl.appendChild(this.rightStackEl);
     root.appendChild(this.topbarEl);
 
     // WAVE BANNER
@@ -576,12 +689,21 @@ export class HudController {
         y: 0,
       });
     }
+
+    this.syncDeviceProfile();
+    window.addEventListener('resize', this.handleViewportResize);
+    window.addEventListener('orientationchange', this.handleViewportResize);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', this.handleViewportResize);
+    }
+    this.handleViewportResize();
   }
 
   public setMenuRunScore(score: number): void {
     const clean = Math.max(0, Math.floor(score));
     this.menuRunEl.textContent = `CURRENT RUN: ${clean}`;
     this.menuRunEl.style.display = clean > 0 ? '' : 'none';
+    this.layoutDirty = true;
   }
 
   public refreshWaveSelector(
@@ -605,11 +727,14 @@ export class HudController {
       });
       this.wavesDrawerEl.appendChild(btn);
     }
+    this.layoutDirty = true;
   }
 
   private setWavesDrawerOpen(open: boolean): void {
     this.wavesDrawerOpen = open;
     this.wavesDrawerEl.style.display = open ? 'flex' : 'none';
+    this.layoutDirty = true;
+    this.resolveLayoutOverlaps();
   }
 
   public refreshCosmetics(cosmetics: CosmeticsManager): void {
@@ -634,6 +759,7 @@ export class HudController {
         s.btn.textContent = s.label;
       }
     }
+    this.layoutDirty = true;
   }
 
   public enqueueUnlockToast(label: string): void {
@@ -652,6 +778,7 @@ export class HudController {
     this.waveBannerEl.classList.toggle('elite', isElite);
     this.waveBannerEl.classList.add('visible');
     this.waveBannerTimer = CFG.waves.bannerShowDuration;
+    this.layoutDirty = true;
   }
 
   public showToast(text: string, colorCss: string = '#b02a22'): void {
@@ -659,6 +786,7 @@ export class HudController {
     this.toastEl.style.borderLeftColor = colorCss;
     this.toastEl.classList.add('visible');
     this.toastTimer = CFG.pickups.toastDuration;
+    this.layoutDirty = true;
   }
 
   public spawnWorldPopup(
@@ -708,6 +836,7 @@ export class HudController {
     this.toastTimer = 0;
     this.waveBannerEl.classList.remove('visible');
     this.toastEl.classList.remove('visible');
+    this.layoutDirty = true;
     for (let i = 0; i < this.floatingPool.length; i++) {
       const f = this.floatingPool[i];
       if (!f) continue;
@@ -768,23 +897,31 @@ export class HudController {
       this.weaponPillEl.textContent = `${s.weapon.name} ${ammoStr}`;
       this.weaponPillEl.classList.toggle('weapon-minigun', wId === 'minigun');
       this.weaponPillEl.classList.toggle('weapon-railgun', wId === 'railgun');
+      this.layoutDirty = true;
     }
 
     if (s.score !== this.lastScore) {
       this.lastScore = s.score;
-      this.scoreValEl.textContent = `${s.score}`;
+      const scoreStr = `${s.score}`;
+      this.scoreValEl.textContent = scoreStr;
+      if (scoreStr.length !== this.lastScoreLen) {
+        this.lastScoreLen = scoreStr.length;
+        this.layoutDirty = true;
+      }
     }
 
     if (s.bestScore !== this.lastBestScore) {
       this.lastBestScore = s.bestScore;
       this.bestSubEl.textContent = `BEST ${s.bestScore}`;
       this.menuBestEl.textContent = `BEST ${s.bestScore}`;
+      this.layoutDirty = true;
     }
 
     if (s.wave !== this.lastWave || s.hostiles !== this.lastHostiles) {
       this.lastWave = s.wave;
       this.lastHostiles = s.hostiles;
       this.waveSubEl.textContent = `WAVE ${s.wave} · FOES ${s.hostiles}`;
+      this.layoutDirty = true;
     }
 
     if (s.chain !== this.lastChain) {
@@ -810,6 +947,7 @@ export class HudController {
         }
       }
       this.lastMultiplier = s.multiplier;
+      this.layoutDirty = true;
     }
     if (s.chain >= 2) {
       this.comboFillEl.style.width = `${(s.comboRatio * PERCENT).toFixed(1)}%`;
@@ -821,6 +959,7 @@ export class HudController {
     if (hideHint !== this.hintHidden) {
       this.hintHidden = hideHint;
       this.hintEl.classList.toggle('hidden', hideHint);
+      this.layoutDirty = true;
     }
 
     if (s.muted !== this.lastMutedState) {
@@ -838,6 +977,7 @@ export class HudController {
         'visible',
         s.paused && s.gameState === 'PLAYING'
       );
+      this.layoutDirty = true;
     }
 
     if (s.restartReady !== this.lastRestartReady) {
@@ -852,6 +992,7 @@ export class HudController {
       if (showCountdown) {
         this.countdownNumEl.textContent = `${s.countdownDigit}`;
       }
+      this.layoutDirty = true;
     }
 
     if (s.crosshairStyle !== this.lastCrosshairStyle) {
@@ -868,10 +1009,9 @@ export class HudController {
       if (s.gameState !== 'MENU') {
         this.setWavesDrawerOpen(false);
       }
-      this.topbarEl.classList.toggle(
-        'dimmed',
-        s.gameState === 'BOOT' || s.gameState === 'MENU'
-      );
+      const hideTopbar = s.gameState === 'BOOT' || s.gameState === 'MENU';
+      this.topbarEl.classList.toggle('menu-hidden', hideTopbar);
+      this.topbarEl.classList.remove('dimmed');
 
       const isGameOver = s.gameState === 'GAME_OVER';
       this.gameOverModalEl.classList.toggle('visible', isGameOver);
@@ -883,17 +1023,20 @@ export class HudController {
         this.goBestValEl.textContent = `${s.bestScore}`;
         this.goWaveValEl.textContent = `${s.wave}`;
       }
+      this.layoutDirty = true;
     } else if (
       s.gameState !== 'GAME_OVER' &&
       this.gameOverModalEl.classList.contains('visible')
     ) {
       this.gameOverModalEl.classList.remove('visible');
+      this.layoutDirty = true;
     }
 
     if (this.waveBannerTimer > 0) {
       this.waveBannerTimer -= s.frameDt;
       if (this.waveBannerTimer <= 0) {
         this.waveBannerEl.classList.remove('visible');
+        this.layoutDirty = true;
       }
     }
 
@@ -901,15 +1044,18 @@ export class HudController {
       this.toastTimer -= s.frameDt;
       if (this.toastTimer <= 0) {
         this.toastEl.classList.remove('visible');
+        this.layoutDirty = true;
       }
     }
 
     for (let i = this.activeUnlockToasts.length - 1; i >= 0; i--) {
-      const item = this.activeUnlockToasts[i]!;
+      const item = this.activeUnlockToasts[i];
+      if (!item) continue;
       item.remaining -= s.frameDt;
       if (item.remaining <= 0) {
         item.el.remove();
         this.activeUnlockToasts.splice(i, 1);
+        this.layoutDirty = true;
       }
     }
     if (this.queuedUnlockLabels.length > 0) {
@@ -917,8 +1063,8 @@ export class HudController {
     }
 
     for (let i = 0; i < this.floatingPool.length; i++) {
-      const slot = this.floatingPool[i]!;
-      if (!slot.active) {
+      const slot = this.floatingPool[i];
+      if (!slot || !slot.active) {
         continue;
       }
       slot.age += s.frameDt;
@@ -932,14 +1078,370 @@ export class HudController {
         slot.el.style.transform = `translate3d(${slot.x}px, ${slot.y}px, 0)`;
       }
     }
+
+    if (this.layoutDirty) {
+      this.resolveLayoutOverlaps();
+    }
+  }
+
+  public resolveLayout(): void {
+    this.syncDeviceProfile();
+    this.layoutDirty = true;
+    this.resolveLayoutOverlaps();
+  }
+
+  private syncDeviceProfile(): void {
+    const vv = window.visualViewport;
+    const rootRect = this.rootEl.getBoundingClientRect();
+    const width = Math.max(
+      1,
+      Math.round(rootRect.width || (vv ? vv.width : window.innerWidth))
+    );
+    const height = Math.max(
+      1,
+      Math.round(rootRect.height || (vv ? vv.height : window.innerHeight))
+    );
+    const isPortrait = height > width;
+    const isCompact = height <= CFG.hud.compactHeightPx;
+    const isMobile =
+      this.isTouchDevice ||
+      width <= CFG.hud.mobileMaxWidthPx ||
+      (isPortrait && width <= 900) ||
+      isCompact;
+
+    let scale: number;
+    if (isCompact) {
+      scale = Math.min(width / 760, height / 420);
+      scale = Math.max(CFG.hud.minUiScale, Math.min(0.95, scale));
+    } else if (isMobile) {
+      scale = Math.min(
+        width / CFG.hud.mobileRefWidthPx,
+        height / CFG.hud.mobileRefHeightPx
+      );
+      scale = Math.max(CFG.hud.minUiScale, Math.min(1.06, scale));
+    } else {
+      scale = Math.min(
+        width / CFG.hud.desktopRefWidthPx,
+        height / CFG.hud.desktopRefHeightPx
+      );
+      scale = Math.max(0.82, Math.min(CFG.hud.maxUiScale, scale));
+    }
+
+    this.rootEl.dataset.device = isMobile ? 'mobile' : 'desktop';
+    this.rootEl.dataset.orientation = isPortrait ? 'portrait' : 'landscape';
+    this.rootEl.dataset.compact = isCompact ? 'true' : 'false';
+    this.rootEl.style.setProperty('--ui-scale', scale.toFixed(3));
+  }
+
+  private resolveLayoutOverlaps(): void {
+    this.layoutDirty = false;
+    const rootRect = this.rootEl.getBoundingClientRect();
+    if (rootRect.width <= 0 || rootRect.height <= 0) {
+      return;
+    }
+
+    this.rootEl.classList.add('hud-measuring');
+    try {
+      this.runLayoutAvoidancePass(rootRect);
+      void this.rootEl.offsetWidth;
+    } finally {
+      this.rootEl.classList.remove('hud-measuring');
+    }
+  }
+
+  private runLayoutAvoidancePass(rootRect: DOMRect): void {
+    const gap = CFG.hud.collisionGapPx;
+    const margin = CFG.hud.edgeMarginPx;
+    const safeBounds: LayoutRect = {
+      left: rootRect.left + margin,
+      top: rootRect.top + margin,
+      right: rootRect.right - margin,
+      bottom: rootRect.bottom - margin,
+      width: Math.max(1, rootRect.width - margin * 2),
+      height: Math.max(1, rootRect.height - margin * 2),
+    };
+
+    // Reset all dynamic avoidance transforms before measuring natural layout
+    this.rootEl.style.setProperty('--topbar-scale', '1');
+    resetAvoidVars(this.leftStackEl);
+    resetAvoidVars(this.rightStackEl);
+    resetAvoidVars(this.weaponPillEl);
+    resetAvoidVars(this.controlsEl);
+    resetAvoidVars(this.waveSubEl);
+    resetAvoidVars(this.comboBoxEl);
+    resetAvoidVars(this.countdownEl);
+    resetAvoidVars(this.waveBannerEl);
+    resetAvoidVars(this.toastEl);
+    resetAvoidVars(this.hintEl);
+    resetAvoidVars(this.unlockStackEl);
+    resetAvoidVars(this.menuModalEl);
+    resetAvoidVars(this.pauseModalEl);
+    resetAvoidVars(this.gameOverModalEl);
+
+    const obstacles: LayoutRect[] = [];
+    const topbarVisible = !this.topbarEl.classList.contains('menu-hidden');
+
+    if (topbarVisible) {
+      const topbarRect = toLayoutRect(this.topbarEl.getBoundingClientRect());
+      let leftRect = toLayoutRect(this.leftStackEl.getBoundingClientRect());
+      let rightRect = toLayoutRect(this.rightStackEl.getBoundingClientRect());
+
+      // Stage 1: Prevent horizontal collision between left and right topbar stacks
+      if (leftRect.right + gap > rightRect.left) {
+        const combinedWidth = leftRect.width + rightRect.width;
+        if (combinedWidth > 0) {
+          const availWidth = Math.max(1, topbarRect.width - gap);
+          const fitScale = Math.max(
+            CFG.hud.minTopbarScale,
+            Math.min(1, availWidth / combinedWidth)
+          );
+          this.rootEl.style.setProperty('--topbar-scale', fitScale.toFixed(3));
+          leftRect = toLayoutRect(this.leftStackEl.getBoundingClientRect());
+          rightRect = toLayoutRect(this.rightStackEl.getBoundingClientRect());
+        }
+      }
+
+      // Extreme narrow fallback: if left & right still overlap, move right stack below left stack
+      if (overlapArea(leftRect, rightRect, gap) > 0) {
+        const shiftDown = Math.max(0, leftRect.bottom + gap - rightRect.top);
+        this.rightStackEl.style.setProperty('--avoid-y', `${Math.round(shiftDown)}px`);
+        rightRect = toLayoutRect(this.rightStackEl.getBoundingClientRect());
+      }
+
+      // Collect individual topbar panel rects so the center channel stays open
+      const topbarPanels: HTMLElement[] = [
+        this.hpCardEl,
+        this.weaponPillEl,
+        this.controlsEl,
+        this.scoreCardEl,
+        this.waveSubEl,
+      ];
+      if (this.comboBoxEl.classList.contains('visible')) {
+        topbarPanels.push(this.comboBoxEl);
+      }
+      for (let i = 0; i < topbarPanels.length; i++) {
+        const panel = topbarPanels[i];
+        if (!panel) continue;
+        const r = toLayoutRect(panel.getBoundingClientRect());
+        if (r.width > 0 && r.height > 0) {
+          obstacles.push(r);
+        }
+      }
+    }
+
+    // Stage 2: Fit & auto-move any visible modal clear of viewport edges & topbar
+    const modals: HTMLElement[] = [
+      this.menuModalEl,
+      this.pauseModalEl,
+      this.gameOverModalEl,
+    ];
+    for (let i = 0; i < modals.length; i++) {
+      const modal = modals[i];
+      if (!modal || !modal.classList.contains('visible')) continue;
+      const placed = this.placeElementAvoiding(
+        modal,
+        obstacles,
+        safeBounds,
+        gap,
+        true
+      );
+      if (placed) {
+        // If modal STILL overlaps a topbar stack on an ultra-cramped screen, slide the colliding stack aside
+        if (topbarVisible) {
+          const leftRect = toLayoutRect(this.leftStackEl.getBoundingClientRect());
+          if (overlapArea(placed, leftRect, gap) > 0) {
+            const pushLeft = placed.left - gap - leftRect.right;
+            const pushUp = placed.top - gap - leftRect.bottom;
+            if (Math.abs(pushUp) < Math.abs(pushLeft)) {
+              this.leftStackEl.style.setProperty('--avoid-y', `${Math.round(pushUp)}px`);
+            } else {
+              this.leftStackEl.style.setProperty('--avoid-x', `${Math.round(pushLeft)}px`);
+            }
+          }
+          const rightRect = toLayoutRect(this.rightStackEl.getBoundingClientRect());
+          if (overlapArea(placed, rightRect, gap) > 0) {
+            const pushRight = placed.right + gap - rightRect.left;
+            const pushUp = placed.top - gap - rightRect.bottom;
+            if (Math.abs(pushUp) < Math.abs(pushRight)) {
+              this.rightStackEl.style.setProperty('--avoid-y', `${Math.round(pushUp)}px`);
+            } else {
+              this.rightStackEl.style.setProperty('--avoid-x', `${Math.round(pushRight)}px`);
+            }
+          }
+        }
+        obstacles.push(placed);
+      }
+    }
+
+    // Stage 3: Auto-move floating HUD overlays aside in priority order
+    const overlays: { el: HTMLElement; visible: boolean }[] = [
+      { el: this.countdownEl, visible: this.countdownEl.classList.contains('visible') },
+      { el: this.waveBannerEl, visible: this.waveBannerEl.classList.contains('visible') },
+      { el: this.toastEl, visible: this.toastEl.classList.contains('visible') },
+      { el: this.hintEl, visible: !this.hintEl.classList.contains('hidden') },
+      { el: this.unlockStackEl, visible: this.unlockStackEl.childElementCount > 0 },
+    ];
+
+    for (let i = 0; i < overlays.length; i++) {
+      const entry = overlays[i];
+      if (!entry || !entry.visible) continue;
+      const placed = this.placeElementAvoiding(
+        entry.el,
+        obstacles,
+        safeBounds,
+        gap,
+        true
+      );
+      if (placed) {
+        obstacles.push(placed);
+      }
+    }
+  }
+
+  private placeElementAvoiding(
+    el: HTMLElement,
+    obstacles: readonly LayoutRect[],
+    safeBounds: LayoutRect,
+    gap: number,
+    allowScaleFallback: boolean
+  ): LayoutRect | null {
+    const base = toLayoutRect(el.getBoundingClientRect());
+    if (base.width <= 0 || base.height <= 0) {
+      return null;
+    }
+
+    let scale = 1;
+    if (
+      allowScaleFallback &&
+      (base.width > safeBounds.width || base.height > safeBounds.height)
+    ) {
+      scale = Math.max(
+        CFG.hud.minElementScale,
+        Math.min(
+          1,
+          safeBounds.width / base.width,
+          safeBounds.height / base.height
+        )
+      );
+      el.style.setProperty('--avoid-scale', scale.toFixed(3));
+    }
+
+    const scaledBase =
+      scale < 1 ? toLayoutRect(el.getBoundingClientRect()) : base;
+
+    let cur = clampDisplacementToBounds(scaledBase, 0, 0, safeBounds);
+    let rect = shiftRect(scaledBase, cur.dx, cur.dy);
+    let curOverlap = totalOverlapArea(rect, obstacles, gap);
+
+    for (let pass = 0; pass < CFG.hud.maxAvoidPasses && curOverlap > 0; pass++) {
+      let bestDx = cur.dx;
+      let bestDy = cur.dy;
+      let bestOverlap = curOverlap;
+      let bestDist = Math.hypot(cur.dx, cur.dy);
+
+      const candidates: Array<{ dx: number; dy: number }> = [];
+      for (let i = 0; i < obstacles.length; i++) {
+        const obs = obstacles[i];
+        if (!obs || overlapArea(rect, obs, gap) <= 0) continue;
+        // Move aside: down, up, right, left
+        candidates.push({ dx: cur.dx, dy: cur.dy + (obs.bottom + gap - rect.top) });
+        candidates.push({ dx: cur.dx, dy: cur.dy + (obs.top - gap - rect.bottom) });
+        candidates.push({ dx: cur.dx + (obs.right + gap - rect.left), dy: cur.dy });
+        candidates.push({ dx: cur.dx + (obs.left - gap - rect.right), dy: cur.dy });
+      }
+
+      // Also probe vertical/horizontal open bands
+      candidates.push({ dx: 0, dy: safeBounds.bottom - scaledBase.bottom });
+      candidates.push({ dx: 0, dy: safeBounds.top - scaledBase.top });
+
+      for (let i = 0; i < candidates.length; i++) {
+        const cand = candidates[i];
+        if (!cand) continue;
+        const clamped = clampDisplacementToBounds(
+          scaledBase,
+          cand.dx,
+          cand.dy,
+          safeBounds
+        );
+        const testRect = shiftRect(scaledBase, clamped.dx, clamped.dy);
+        const area = totalOverlapArea(testRect, obstacles, gap);
+        const dist = Math.hypot(clamped.dx, clamped.dy);
+
+        const isBetter =
+          area < bestOverlap - 0.5 ||
+          (Math.abs(area - bestOverlap) <= 0.5 && dist < bestDist - 0.5);
+
+        if (isBetter) {
+          bestOverlap = area;
+          bestDx = clamped.dx;
+          bestDy = clamped.dy;
+          bestDist = dist;
+        }
+      }
+
+      if (bestDx === cur.dx && bestDy === cur.dy) {
+        break;
+      }
+      cur = { dx: bestDx, dy: bestDy };
+      rect = shiftRect(scaledBase, cur.dx, cur.dy);
+      curOverlap = bestOverlap;
+    }
+
+    // If still overlapping after moving aside, gently scale down and retry once
+    if (curOverlap > 0 && allowScaleFallback && scale > CFG.hud.minElementScale) {
+      const reducedScale = Math.max(CFG.hud.minElementScale, scale * 0.82);
+      el.style.setProperty('--avoid-scale', reducedScale.toFixed(3));
+      const reducedBase = toLayoutRect(el.getBoundingClientRect());
+      let rCur = clampDisplacementToBounds(reducedBase, cur.dx, cur.dy, safeBounds);
+      let rRect = shiftRect(reducedBase, rCur.dx, rCur.dy);
+      let rOverlap = totalOverlapArea(rRect, obstacles, gap);
+
+      if (rOverlap > 0) {
+        for (let i = 0; i < obstacles.length; i++) {
+          const obs = obstacles[i];
+          if (!obs || overlapArea(rRect, obs, gap) <= 0) continue;
+          const tries = [
+            { dx: rCur.dx, dy: rCur.dy + (obs.bottom + gap - rRect.top) },
+            { dx: rCur.dx, dy: rCur.dy + (obs.top - gap - rRect.bottom) },
+            { dx: rCur.dx + (obs.right + gap - rRect.left), dy: rCur.dy },
+            { dx: rCur.dx + (obs.left - gap - rRect.right), dy: rCur.dy },
+          ];
+          for (let j = 0; j < tries.length; j++) {
+            const t = tries[j];
+            if (!t) continue;
+            const c = clampDisplacementToBounds(reducedBase, t.dx, t.dy, safeBounds);
+            const tr = shiftRect(reducedBase, c.dx, c.dy);
+            const a = totalOverlapArea(tr, obstacles, gap);
+            if (a < rOverlap) {
+              rOverlap = a;
+              rCur = c;
+              rRect = tr;
+            }
+          }
+        }
+      }
+
+      if (rOverlap < curOverlap) {
+        cur = rCur;
+        rect = rRect;
+      } else {
+        el.style.setProperty('--avoid-scale', scale.toFixed(3));
+      }
+    }
+
+    el.style.setProperty('--avoid-x', `${Math.round(cur.dx)}px`);
+    el.style.setProperty('--avoid-y', `${Math.round(cur.dy)}px`);
+    return rect;
   }
 
   private flushUnlockQueue(): void {
+    let added = false;
     while (
       this.activeUnlockToasts.length < CFG.cosmetics.maxVisibleUnlockToasts &&
       this.queuedUnlockLabels.length > 0
     ) {
-      const text = this.queuedUnlockLabels.shift()!;
+      const text = this.queuedUnlockLabels.shift();
+      if (!text) break;
       const el = document.createElement('div');
       el.className = 'hud-unlock-toast';
       el.textContent = text;
@@ -948,6 +1450,10 @@ export class HudController {
         el,
         remaining: CFG.cosmetics.unlockToastDuration,
       });
+      added = true;
+    }
+    if (added) {
+      this.layoutDirty = true;
     }
   }
 }

@@ -137,13 +137,24 @@ export function createArenaScene(
   scene.add(arenaGroup);
 
   const handleResize = (): void => {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+    const vv = window.visualViewport;
+    const width = Math.max(
+      1,
+      Math.round(container.clientWidth || (vv ? vv.width : window.innerWidth))
+    );
+    const height = Math.max(
+      1,
+      Math.round(container.clientHeight || (vv ? vv.height : window.innerHeight))
+    );
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, CFG.renderer.maxPixelRatio));
     renderer.setSize(width, height);
     onResize(width, height);
   };
   window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', handleResize);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', handleResize);
+  }
 
   const curFog = new THREE.Color(CFG.art.bgColor);
   const startFog = curFog.clone();
@@ -218,6 +229,10 @@ export function createArenaScene(
 
   const dispose = (): void => {
     window.removeEventListener('resize', handleResize);
+    window.removeEventListener('orientationchange', handleResize);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener('resize', handleResize);
+    }
     renderer.dispose();
   };
 
