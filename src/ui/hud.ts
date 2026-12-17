@@ -92,6 +92,7 @@ function makeUnfocusableButton(
 }
 
 const LOW_HP_THRESHOLD_RATIO = 0.32;
+const HP_BLOCKS = 5;
 const NDC_HALF = 0.5;
 const POPUP_WORLD_Y = 1.6;
 const PERCENT = 100;
@@ -115,7 +116,6 @@ export class HudController {
   private readonly menuBestEl: HTMLDivElement;
   private readonly menuRunEl: HTMLDivElement;
   private readonly wavesBtnEl: HTMLButtonElement;
-  private readonly wavesBadgeEl: HTMLSpanElement;
   private readonly wavesDrawerEl: HTMLDivElement;
   private wavesDrawerOpen = false;
   private readonly onWaveSelected: (wave: number) => void;
@@ -129,7 +129,8 @@ export class HudController {
   private readonly restartBtnEl: HTMLButtonElement;
 
   private readonly hpTextEl: HTMLSpanElement;
-  private readonly hpFillEl: HTMLDivElement;
+  private readonly hpBlocksEl: HTMLDivElement;
+  private readonly hpBlockEls: HTMLElement[] = [];
   private readonly weaponPillEl: HTMLDivElement;
 
   private readonly scoreValEl: HTMLDivElement;
@@ -179,52 +180,88 @@ export class HudController {
     this.topbarEl = document.createElement('div');
     this.topbarEl.className = 'hud-topbar dimmed';
 
+    // TOP-LEFT STACK: HP blocks, weapon, tool tiles
     const leftStack = document.createElement('div');
     leftStack.className = 'hud-left-stack';
 
     const hpCard = document.createElement('div');
     hpCard.className = 'hud-hp-card';
     const hpHeader = document.createElement('div');
-    hpHeader.className = 'hud-hp-header';
+    hpHeader.className = 'hud-hp-header hud-k';
     const hpLabel = document.createElement('span');
     hpLabel.textContent = 'HULL';
     this.hpTextEl = document.createElement('span');
-    this.hpTextEl.textContent = '100 / 100';
+    this.hpTextEl.textContent = '100/100';
     hpHeader.appendChild(hpLabel);
     hpHeader.appendChild(this.hpTextEl);
 
-    const hpTrack = document.createElement('div');
-    hpTrack.className = 'hud-hp-track';
-    this.hpFillEl = document.createElement('div');
-    this.hpFillEl.className = 'hud-hp-fill';
-    hpTrack.appendChild(this.hpFillEl);
+    this.hpBlocksEl = document.createElement('div');
+    this.hpBlocksEl.className = 'hud-hp-blocks';
+    for (let i = 0; i < HP_BLOCKS; i++) {
+      const seg = document.createElement('i');
+      this.hpBlocksEl.appendChild(seg);
+      this.hpBlockEls.push(seg);
+    }
     hpCard.appendChild(hpHeader);
-    hpCard.appendChild(hpTrack);
+    hpCard.appendChild(this.hpBlocksEl);
     leftStack.appendChild(hpCard);
 
     this.weaponPillEl = document.createElement('div');
-    this.weaponPillEl.className = 'hud-pill';
-    this.weaponPillEl.textContent = 'SHOTGUN // INF';
+    this.weaponPillEl.className = 'hud-weapon-card';
+    this.weaponPillEl.textContent = 'SHOTGUN ∞';
     leftStack.appendChild(this.weaponPillEl);
+
+    const controls = document.createElement('div');
+    controls.className = 'hud-controls';
+
+    this.muteBtnEl = document.createElement('button');
+    this.muteBtnEl.className = 'hud-tool-btn';
+    this.muteBtnEl.textContent = 'M';
+    this.muteBtnEl.title = 'Mute / Unmute [M]';
+    makeUnfocusableButton(this.muteBtnEl, () => callbacks.onMuteClicked());
+    controls.appendChild(this.muteBtnEl);
+
+    this.pauseBtnEl = document.createElement('button');
+    this.pauseBtnEl.className = 'hud-tool-btn';
+    this.pauseBtnEl.textContent = 'II';
+    this.pauseBtnEl.title = 'Pause [P]';
+    makeUnfocusableButton(this.pauseBtnEl, () => callbacks.onPauseClicked());
+    controls.appendChild(this.pauseBtnEl);
+
+    if (!this.isTouchDevice) {
+      const restartTileBtn = document.createElement('button');
+      restartTileBtn.className = 'hud-tool-btn';
+      restartTileBtn.textContent = 'R';
+      restartTileBtn.title = 'Restart [R]';
+      makeUnfocusableButton(restartTileBtn, () => callbacks.onRestartClicked());
+      controls.appendChild(restartTileBtn);
+    }
+
+    leftStack.appendChild(controls);
     this.topbarEl.appendChild(leftStack);
 
-    const centerStack = document.createElement('div');
-    centerStack.className = 'hud-center-stack';
+    // TOP-RIGHT STACK: Scoreboard, Wave/Foes, Combo
+    const rightStack = document.createElement('div');
+    rightStack.className = 'hud-right-stack';
+
+    const scoreCard = document.createElement('div');
+    scoreCard.className = 'hud-score-card';
+
+    this.bestSubEl = document.createElement('div');
+    this.bestSubEl.className = 'hud-k';
+    this.bestSubEl.textContent = 'BEST 0';
+    scoreCard.appendChild(this.bestSubEl);
 
     this.scoreValEl = document.createElement('div');
     this.scoreValEl.className = 'hud-score-val';
     this.scoreValEl.textContent = '0';
-    centerStack.appendChild(this.scoreValEl);
-
-    this.bestSubEl = document.createElement('div');
-    this.bestSubEl.className = 'hud-best-sub';
-    this.bestSubEl.textContent = 'BEST: 0';
-    centerStack.appendChild(this.bestSubEl);
+    scoreCard.appendChild(this.scoreValEl);
+    rightStack.appendChild(scoreCard);
 
     this.waveSubEl = document.createElement('div');
-    this.waveSubEl.className = 'hud-wave-sub';
-    this.waveSubEl.textContent = 'WAVE 1 // HOSTILES: 0';
-    centerStack.appendChild(this.waveSubEl);
+    this.waveSubEl.className = 'hud-wave-card';
+    this.waveSubEl.textContent = 'WAVE 1 · FOES 0';
+    rightStack.appendChild(this.waveSubEl);
 
     this.comboBoxEl = document.createElement('div');
     this.comboBoxEl.className = 'hud-combo-box';
@@ -237,48 +274,28 @@ export class HudController {
     comboBar.appendChild(this.comboFillEl);
     this.comboBoxEl.appendChild(this.comboTextEl);
     this.comboBoxEl.appendChild(comboBar);
-    centerStack.appendChild(this.comboBoxEl);
+    rightStack.appendChild(this.comboBoxEl);
 
-    this.topbarEl.appendChild(centerStack);
-
-    const controls = document.createElement('div');
-    controls.className = 'hud-controls';
-
-    this.muteBtnEl = document.createElement('button');
-    this.muteBtnEl.className = 'hud-pill';
-    this.muteBtnEl.textContent = '[M] AUDIO: ON';
-    makeUnfocusableButton(this.muteBtnEl, () => callbacks.onMuteClicked());
-    controls.appendChild(this.muteBtnEl);
-
-    this.pauseBtnEl = document.createElement('button');
-    this.pauseBtnEl.className = 'hud-pill';
-    this.pauseBtnEl.textContent = this.isTouchDevice ? '❚❚' : '[P] PAUSE';
-    makeUnfocusableButton(this.pauseBtnEl, () => callbacks.onPauseClicked());
-    controls.appendChild(this.pauseBtnEl);
-
-    if (!this.isTouchDevice) {
-      const resetBadgeEl = document.createElement('div');
-      resetBadgeEl.className = 'hud-pill';
-      resetBadgeEl.textContent = '[R] RESTART';
-      controls.appendChild(resetBadgeEl);
-    }
-
-    this.topbarEl.appendChild(controls);
+    this.topbarEl.appendChild(rightStack);
     root.appendChild(this.topbarEl);
 
+    // WAVE BANNER
     this.waveBannerEl = document.createElement('div');
     this.waveBannerEl.className = 'hud-wave-banner';
     this.waveBannerTitleEl = document.createElement('div');
+    this.waveBannerTitleEl.className = 'hud-wave-banner-title';
     this.waveBannerSubEl = document.createElement('div');
     this.waveBannerSubEl.className = 'hud-wave-banner-sub';
     this.waveBannerEl.appendChild(this.waveBannerTitleEl);
     this.waveBannerEl.appendChild(this.waveBannerSubEl);
     root.appendChild(this.waveBannerEl);
 
+    // TOAST
     this.toastEl = document.createElement('div');
     this.toastEl.className = 'hud-toast';
     root.appendChild(this.toastEl);
 
+    // COUNTDOWN
     this.countdownEl = document.createElement('div');
     this.countdownEl.className = 'hud-countdown';
     this.countdownNumEl = document.createElement('div');
@@ -291,37 +308,35 @@ export class HudController {
     this.countdownEl.appendChild(countdownSub);
     root.appendChild(this.countdownEl);
 
+    // UNLOCK TOAST STACK
     this.unlockStackEl = document.createElement('div');
     this.unlockStackEl.className = 'hud-unlock-stack';
     root.appendChild(this.unlockStackEl);
 
+    // BOTTOM HINT
     this.hintEl = document.createElement('div');
     this.hintEl.className = 'hud-hint hidden';
     this.hintEl.textContent = this.isTouchDevice
-      ? 'TOUCH & HOLD TO SHOOT — DRAG TO AIM'
-      : 'SHOOT TO MOVE';
+      ? 'TOUCH & HOLD TO SHOOT'
+      : 'CLICK OR SPACE TO SHOOT';
     root.appendChild(this.hintEl);
 
     // MENU MODAL
     this.menuModalEl = document.createElement('div');
     this.menuModalEl.className = 'hud-modal';
-    const menuTitle = document.createElement('div');
+
+    const menuTitle = document.createElement('h1');
     menuTitle.className = 'hud-modal-title';
-    menuTitle.textContent = 'KICKBACK ARENA';
+    menuTitle.appendChild(document.createTextNode('KICKBACK'));
+    menuTitle.appendChild(document.createElement('br'));
+    const menuTitleAccent = document.createElement('span');
+    menuTitleAccent.textContent = 'ARENA';
+    menuTitle.appendChild(menuTitleAccent);
+
     const menuTagline = document.createElement('div');
     menuTagline.className = 'hud-modal-tagline';
-    menuTagline.textContent = 'NO ENGINE // ONLY WEAPON RECOIL';
-    const menuControls = document.createElement('div');
-    menuControls.className = 'hud-modal-controls-hint';
-    menuControls.innerHTML = this.isTouchDevice
-      ? 'TOUCH &amp; HOLD TO SHOOT — RECOIL THROWS YOU BACK<br/>DRAG TO AIM &bull; TAP ❚❚ TO PAUSE'
-      : 'AIM WITH MOUSE — LMB / SPACE TO SHOOT — RECOIL MOVES YOU<br/>P / ESC TO PAUSE &bull; [M] MUTE &bull; [R] RESTART';
-    this.menuBestEl = document.createElement('div');
-    this.menuBestEl.className = 'hud-sub-prompt';
-    this.menuBestEl.textContent = 'BEST SCORE: 0';
-    this.menuRunEl = document.createElement('div');
-    this.menuRunEl.className = 'hud-sub-prompt';
-    this.menuRunEl.style.display = 'none';
+    menuTagline.textContent = 'NO ENGINE · ONLY WEAPON RECOIL';
+
     const menuActionRow = document.createElement('div');
     menuActionRow.className = 'hud-menu-actions';
 
@@ -332,55 +347,15 @@ export class HudController {
     menuActionRow.appendChild(startBtn);
 
     this.wavesBtnEl = document.createElement('button');
-    this.wavesBtnEl.className = 'hud-secondary-btn hud-waves-btn';
-    const wavesLabel = document.createElement('span');
-    wavesLabel.textContent = 'WAVES';
-    this.wavesBadgeEl = document.createElement('span');
-    this.wavesBadgeEl.textContent = 'WAVE 1';
-    this.wavesBadgeEl.style.fontSize = '11px';
-    this.wavesBadgeEl.style.fontWeight = '900';
-    this.wavesBadgeEl.style.padding = '2px 7px';
-    this.wavesBadgeEl.style.borderRadius = '999px';
-    this.wavesBadgeEl.style.background = 'rgba(53, 240, 208, 0.2)';
-    this.wavesBadgeEl.style.color = '#35f0d0';
-    this.wavesBadgeEl.style.border = '1px solid rgba(53, 240, 208, 0.55)';
-    this.wavesBtnEl.appendChild(wavesLabel);
-    this.wavesBtnEl.appendChild(this.wavesBadgeEl);
+    this.wavesBtnEl.className = 'hud-secondary-btn';
+    this.wavesBtnEl.textContent = 'WAVES 1';
     makeUnfocusableButton(this.wavesBtnEl, () => {
       this.setWavesDrawerOpen(!this.wavesDrawerOpen);
     });
     menuActionRow.appendChild(this.wavesBtnEl);
 
     this.wavesDrawerEl = document.createElement('div');
-    this.wavesDrawerEl.style.display = 'none';
-    this.wavesDrawerEl.style.flexWrap = 'wrap';
-    this.wavesDrawerEl.style.justifyContent = 'center';
-    this.wavesDrawerEl.style.gap = '6px';
-    this.wavesDrawerEl.style.width = '100%';
-    this.wavesDrawerEl.style.maxWidth = 'min(360px, 92vw)';
-    this.wavesDrawerEl.style.maxHeight = 'min(112px, 24vh)';
-    this.wavesDrawerEl.style.overflowY = 'auto';
-    this.wavesDrawerEl.style.padding = '8px';
-    this.wavesDrawerEl.style.margin = '4px auto 0';
-    this.wavesDrawerEl.style.borderRadius = '10px';
-    this.wavesDrawerEl.style.background = 'rgba(6, 16, 28, 0.92)';
-    this.wavesDrawerEl.style.border = '1px solid rgba(53, 240, 208, 0.35)';
-    this.wavesDrawerEl.style.boxSizing = 'border-box';
-
-    const startSub = document.createElement('div');
-    startSub.className = 'hud-sub-prompt';
-    startSub.textContent = this.isTouchDevice
-      ? 'TAP PLAY TO START'
-      : 'CLICK ANYWHERE OR PRESS SPACE';
-
-    this.menuModalEl.appendChild(menuTitle);
-    this.menuModalEl.appendChild(menuTagline);
-    this.menuModalEl.appendChild(menuControls);
-    this.menuModalEl.appendChild(this.menuBestEl);
-    this.menuModalEl.appendChild(this.menuRunEl);
-    this.menuModalEl.appendChild(menuActionRow);
-    this.menuModalEl.appendChild(this.wavesDrawerEl);
-    this.menuModalEl.appendChild(startSub);
+    this.wavesDrawerEl.className = 'hud-waves-drawer';
 
     const cosmeticsStrip = document.createElement('div');
     cosmeticsStrip.className = 'hud-cosmetics-strip';
@@ -400,16 +375,14 @@ export class HudController {
       list.className = 'hud-cosmetic-swatches';
 
       for (let i = 0; i < items.length; i++) {
-        const item = items[i]!;
+        const item = items[i];
+        if (!item) continue;
         const btn = document.createElement('button');
-        btn.className = 'hud-swatch-btn';
+        btn.className = showTextLabel ? 'hud-swatch-btn' : 'hud-swatch-btn sq';
         if (showTextLabel) {
           btn.textContent = item.label;
         } else {
-          const dot = document.createElement('span');
-          dot.className = 'hud-swatch-dot';
-          dot.style.backgroundColor = item.css;
-          btn.appendChild(dot);
+          btn.style.backgroundColor = item.css;
         }
         makeUnfocusableButton(btn, () => {
           callbacks.onCosmeticSelected(category, item.id);
@@ -434,7 +407,28 @@ export class HudController {
     addSwatchRow('TRAIL', 'trail', CFG.cosmetics.trails, true);
     addSwatchRow('SIGHT', 'crosshair', CFG.cosmetics.crosshairs, true);
 
+    this.menuBestEl = document.createElement('div');
+    this.menuBestEl.className = 'hud-sub-prompt';
+    this.menuBestEl.textContent = 'BEST 0';
+
+    this.menuRunEl = document.createElement('div');
+    this.menuRunEl.className = 'hud-sub-prompt';
+    this.menuRunEl.style.display = 'none';
+
+    const menuControls = document.createElement('div');
+    menuControls.className = 'hud-modal-controls-hint';
+    menuControls.textContent = this.isTouchDevice
+      ? 'TOUCH & HOLD TO SHOOT · DRAG TO AIM · TAP II TO PAUSE'
+      : 'LMB / SPACE SHOOT · P / ESC PAUSE · M MUTE · R RESTART';
+
+    this.menuModalEl.appendChild(menuTitle);
+    this.menuModalEl.appendChild(menuTagline);
+    this.menuModalEl.appendChild(menuActionRow);
+    this.menuModalEl.appendChild(this.wavesDrawerEl);
     this.menuModalEl.appendChild(cosmeticsStrip);
+    this.menuModalEl.appendChild(this.menuBestEl);
+    this.menuModalEl.appendChild(this.menuRunEl);
+    this.menuModalEl.appendChild(menuControls);
     root.appendChild(this.menuModalEl);
     this.refreshCosmetics(cosmetics);
 
@@ -468,8 +462,8 @@ export class HudController {
     const pauseSub = document.createElement('div');
     pauseSub.className = 'hud-sub-prompt';
     pauseSub.textContent = this.isTouchDevice
-      ? 'TAP ❚❚ OR RESUME TO CONTINUE'
-      : 'P / ESC TO PAUSE & RESUME';
+      ? 'TAP II OR RESUME TO CONTINUE'
+      : 'P / ESC TO RESUME';
     this.pauseModalEl.appendChild(pauseTitle);
     this.pauseModalEl.appendChild(pauseActions);
     this.pauseModalEl.appendChild(pauseSub);
@@ -480,7 +474,10 @@ export class HudController {
     this.gameOverModalEl.className = 'hud-modal gameover';
     const goTitle = document.createElement('div');
     goTitle.className = 'hud-modal-title';
-    goTitle.textContent = 'GAME OVER';
+    goTitle.appendChild(document.createTextNode('GAME '));
+    const goTitleAccent = document.createElement('span');
+    goTitleAccent.textContent = 'OVER';
+    goTitle.appendChild(goTitleAccent);
 
     const statsGrid = document.createElement('div');
     statsGrid.className = 'hud-stats-grid';
@@ -511,7 +508,7 @@ export class HudController {
     waveBox.className = 'hud-stat-box';
     const waveLbl = document.createElement('div');
     waveLbl.className = 'hud-stat-label';
-    waveLbl.textContent = 'WAVE REACHED';
+    waveLbl.textContent = 'WAVE';
     this.goWaveValEl = document.createElement('div');
     this.goWaveValEl.className = 'hud-stat-value';
     this.goWaveValEl.textContent = '1';
@@ -591,30 +588,17 @@ export class HudController {
     checkpoints: readonly RunCheckpoint[],
     selectedWave: number
   ): void {
-    this.wavesBadgeEl.textContent = `WAVE ${selectedWave}`;
+    this.wavesBtnEl.textContent = `WAVES ${selectedWave}`;
     this.wavesDrawerEl.textContent = '';
 
     for (let i = 0; i < checkpoints.length; i++) {
-      const cp = checkpoints[i]!;
+      const cp = checkpoints[i];
+      if (!cp) continue;
       const btn = document.createElement('button');
       const isSelected = cp.wave === selectedWave;
+      btn.className = isSelected ? 'hud-wave-chip selected' : 'hud-wave-chip';
       btn.textContent = `W${cp.wave}`;
       btn.title = `Wave ${cp.wave} — Score ${cp.score}`;
-      btn.style.minWidth = '44px';
-      btn.style.minHeight = '34px';
-      btn.style.padding = '4px 10px';
-      btn.style.borderRadius = '8px';
-      btn.style.fontSize = '12px';
-      btn.style.fontWeight = '800';
-      btn.style.letterSpacing = '0.04em';
-      btn.style.cursor = 'pointer';
-      btn.style.color = isSelected ? '#071420' : '#d8f3ff';
-      btn.style.background = isSelected
-        ? '#35f0d0'
-        : 'rgba(18, 40, 60, 0.9)';
-      btn.style.border = isSelected
-        ? '1px solid #8affec'
-        : '1px solid rgba(53, 240, 208, 0.35)';
       makeUnfocusableButton(btn, () => {
         this.onWaveSelected(cp.wave);
         this.setWavesDrawerOpen(false);
@@ -631,7 +615,8 @@ export class HudController {
   public refreshCosmetics(cosmetics: CosmeticsManager): void {
     const sel = cosmetics.getSelection();
     for (let i = 0; i < this.swatches.length; i++) {
-      const s = this.swatches[i]!;
+      const s = this.swatches[i];
+      if (!s) continue;
       const unlocked = cosmetics.isUnlocked(s.id);
       const selected =
         (s.category === 'chassis' && sel.chassis === s.id) ||
@@ -644,23 +629,15 @@ export class HudController {
 
       if (s.category === 'chassis') {
         s.btn.textContent = '';
-        const dot = document.createElement('span');
-        dot.className = 'hud-swatch-dot';
-        dot.style.backgroundColor = s.css;
-        s.btn.appendChild(dot);
-        if (!unlocked) {
-          const lock = document.createElement('span');
-          lock.textContent = '🔒';
-          s.btn.appendChild(lock);
-        }
+        s.btn.style.backgroundColor = unlocked ? s.css : '';
       } else {
-        s.btn.textContent = unlocked ? s.label : `🔒 ${s.label}`;
+        s.btn.textContent = s.label;
       }
     }
   }
 
   public enqueueUnlockToast(label: string): void {
-    this.queuedUnlockLabels.push(`UNLOCKED: ${label} ✦`);
+    this.queuedUnlockLabels.push(`UNLOCKED · ${label}`);
     this.flushUnlockQueue();
   }
 
@@ -677,10 +654,9 @@ export class HudController {
     this.waveBannerTimer = CFG.waves.bannerShowDuration;
   }
 
-  public showToast(text: string, colorCss: string = '#ffe066'): void {
+  public showToast(text: string, colorCss: string = '#b02a22'): void {
     this.toastEl.textContent = text;
-    this.toastEl.style.color = colorCss;
-    this.toastEl.style.borderColor = colorCss;
+    this.toastEl.style.borderLeftColor = colorCss;
     this.toastEl.classList.add('visible');
     this.toastTimer = CFG.pickups.toastDuration;
   }
@@ -712,7 +688,8 @@ export class HudController {
     colorCss: string,
     durationSec: number
   ): void {
-    const slot = this.floatingPool[this.floatingCursor]!;
+    const slot = this.floatingPool[this.floatingCursor];
+    if (!slot) return;
     this.floatingCursor = (this.floatingCursor + 1) % this.floatingPool.length;
     slot.active = true;
     slot.age = 0;
@@ -732,7 +709,8 @@ export class HudController {
     this.waveBannerEl.classList.remove('visible');
     this.toastEl.classList.remove('visible');
     for (let i = 0; i < this.floatingPool.length; i++) {
-      const f = this.floatingPool[i]!;
+      const f = this.floatingPool[i];
+      if (!f) continue;
       f.active = false;
       f.el.style.display = 'none';
     }
@@ -766,10 +744,17 @@ export class HudController {
     if (hpInt !== this.lastHpInt) {
       this.lastHpInt = hpInt;
       const maxInt = Math.round(s.maxHp);
-      this.hpTextEl.textContent = `${hpInt} / ${maxInt}`;
-      const ratio = Math.max(0, Math.min(1, s.hp / s.maxHp));
-      this.hpFillEl.style.width = `${(ratio * PERCENT).toFixed(1)}%`;
-      this.hpFillEl.classList.toggle('low', ratio <= LOW_HP_THRESHOLD_RATIO);
+      this.hpTextEl.textContent = `${hpInt}/${maxInt}`;
+      const ratio = s.maxHp > 0 ? Math.max(0, Math.min(1, s.hp / s.maxHp)) : 0;
+      const filled =
+        s.hp <= 0 ? 0 : Math.min(HP_BLOCKS, Math.max(1, Math.ceil(ratio * HP_BLOCKS)));
+      this.hpBlocksEl.classList.toggle('low', ratio <= LOW_HP_THRESHOLD_RATIO);
+      for (let i = 0; i < this.hpBlockEls.length; i++) {
+        const seg = this.hpBlockEls[i];
+        if (seg) {
+          seg.classList.toggle('off', i >= filled);
+        }
+      }
     }
 
     const wId = s.weapon.id;
@@ -779,8 +764,8 @@ export class HudController {
       this.lastAmmo = ammoVal;
       const ammoStr = Number.isFinite(s.weapon.ammo)
         ? `${s.weapon.ammo}`
-        : 'INF';
-      this.weaponPillEl.textContent = `${s.weapon.name} // ${ammoStr}`;
+        : '∞';
+      this.weaponPillEl.textContent = `${s.weapon.name} ${ammoStr}`;
       this.weaponPillEl.classList.toggle('weapon-minigun', wId === 'minigun');
       this.weaponPillEl.classList.toggle('weapon-railgun', wId === 'railgun');
     }
@@ -792,14 +777,14 @@ export class HudController {
 
     if (s.bestScore !== this.lastBestScore) {
       this.lastBestScore = s.bestScore;
-      this.bestSubEl.textContent = `BEST: ${s.bestScore}`;
-      this.menuBestEl.textContent = `BEST SCORE: ${s.bestScore}`;
+      this.bestSubEl.textContent = `BEST ${s.bestScore}`;
+      this.menuBestEl.textContent = `BEST ${s.bestScore}`;
     }
 
     if (s.wave !== this.lastWave || s.hostiles !== this.lastHostiles) {
       this.lastWave = s.wave;
       this.lastHostiles = s.hostiles;
-      this.waveSubEl.textContent = `WAVE ${s.wave} // HOSTILES: ${s.hostiles}`;
+      this.waveSubEl.textContent = `WAVE ${s.wave} · FOES ${s.hostiles}`;
     }
 
     if (s.chain !== this.lastChain) {
@@ -807,7 +792,7 @@ export class HudController {
       const showCombo = s.chain >= 2;
       this.comboBoxEl.classList.toggle('visible', showCombo);
       if (showCombo) {
-        this.comboTextEl.textContent = `x${s.multiplier} COMBO (${s.chain} CHAIN)`;
+        this.comboTextEl.textContent = `x${s.multiplier} COMBO · ${s.chain}`;
         this.comboBoxEl.classList.toggle('tier-white', s.multiplier === 2);
         this.comboBoxEl.classList.toggle(
           'tier-cyan',
@@ -840,19 +825,14 @@ export class HudController {
 
     if (s.muted !== this.lastMutedState) {
       this.lastMutedState = s.muted;
-      this.muteBtnEl.textContent = s.muted ? '[M] AUDIO: MUTED' : '[M] AUDIO: ON';
+      this.muteBtnEl.title = s.muted ? 'Unmute [M]' : 'Mute [M]';
       this.muteBtnEl.classList.toggle('active', s.muted);
     }
 
     if (s.paused !== this.lastPausedState) {
       this.lastPausedState = s.paused;
-      this.pauseBtnEl.textContent = this.isTouchDevice
-        ? s.paused
-          ? '▶'
-          : '❚❚'
-        : s.paused
-          ? '[P] RESUME'
-          : '[P] PAUSE';
+      this.pauseBtnEl.textContent = s.paused ? '▶' : 'II';
+      this.pauseBtnEl.title = s.paused ? 'Resume [P]' : 'Pause [P]';
       this.pauseBtnEl.classList.toggle('active', s.paused);
       this.pauseModalEl.classList.toggle(
         'visible',
