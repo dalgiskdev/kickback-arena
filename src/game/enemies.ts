@@ -977,6 +977,9 @@ export class EnemyManager {
   }
 
   private killEnemy(enemy: Enemy, _player: Player): void {
+    if (!enemy.active) {
+      return;
+    }
     const ex = enemy.body.x;
     const ez = enemy.body.z;
     const isBruiser = enemy.archetype === 'bruiser';

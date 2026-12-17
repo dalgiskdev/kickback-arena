@@ -6,7 +6,12 @@ const NOISE_SPAN = 2;
 const GAIN_RAMP_TC = 0.012;
 
 type AudioContextCtor = typeof AudioContext;
-type SampleSlot = 'shotgun' | 'minigun' | 'railgun' | 'enemyPop';
+type SampleSlot = 'shotgun' | 'minigun' | 'railgun' | 'enemyPop' | 'explosion';
+
+interface ActiveSampleHandle {
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+}
 
 function getAudioContextConstructor(): AudioContextCtor | null {
   try {
@@ -30,9 +35,12 @@ export class SynthAudio {
   private minigunBuffer: AudioBuffer | null = null;
   private railgunBuffer: AudioBuffer | null = null;
   private enemyPopBuffer: AudioBuffer | null = null;
+  private explosionBuffer: AudioBuffer | null = null;
   private samplesLoadStarted = false;
-  private readonly activeMinigunSources: AudioBufferSourceNode[] = [];
-  private readonly activeEnemyPopSources: AudioBufferSourceNode[] = [];
+  private readonly activeShotgunSources: ActiveSampleHandle[] = [];
+  private readonly activeMinigunSources: ActiveSampleHandle[] = [];
+  private readonly activeEnemyPopSources: ActiveSampleHandle[] = [];
+  private readonly activeExplosionSources: ActiveSampleHandle[] = [];
   private lastSkidTarget = -1;
 
   public constructor() {
@@ -150,7 +158,9 @@ export class SynthAudio {
       this.shotgunBuffer,
       cfg.shotgunSampleGain,
       cfg.shotgunRateMin,
-      cfg.shotgunRateMax
+      cfg.shotgunRateMax,
+      this.activeShotgunSources,
+      cfg.maxConcurrentShotgun
     );
   }
 
@@ -188,6 +198,18 @@ export class SynthAudio {
     );
   }
 
+  public explosion(): void {
+    const cfg = CFG.audio.samples;
+    this.playSample(
+      this.explosionBuffer,
+      cfg.explosionSampleGain,
+      cfg.explosionRateMin,
+      cfg.explosionRateMax,
+      this.activeExplosionSources,
+      cfg.maxConcurrentExplosion
+    );
+  }
+
   public setSkid(intensity: number): void {
     if (this.adMuted || this.userMuted || !this.ctx || !this.skidGain) {
       return;
@@ -212,7 +234,7 @@ export class SynthAudio {
     sampleGain: number,
     rateMin: number,
     rateMax: number,
-    activeList?: AudioBufferSourceNode[],
+    activeList?: ActiveSampleHandle[],
     maxConcurrent?: number
   ): void {
     if (this.adMuted || this.userMuted || !buffer) {
@@ -223,12 +245,18 @@ export class SynthAudio {
       return;
     }
 
+    const now = ctx.currentTime;
+    const cfg = CFG.audio.samples;
+
     if (activeList && maxConcurrent !== undefined) {
       while (activeList.length >= maxConcurrent) {
         const oldest = activeList.shift();
         if (oldest) {
           try {
-            oldest.stop();
+            oldest.gain.gain.cancelScheduledValues(now);
+            oldest.gain.gain.setValueAtTime(oldest.gain.gain.value, now);
+            oldest.gain.gain.linearRampToValueAtTime(0, now + cfg.evictFadeSec);
+            oldest.src.stop(now + cfg.evictFadeSec + 0.002);
           } catch {
             // Ignore already-stopped source
           }
@@ -236,26 +264,38 @@ export class SynthAudio {
       }
     }
 
+    const rate = rateMin + Math.random() * (rateMax - rateMin);
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    src.playbackRate.value = rateMin + Math.random() * (rateMax - rateMin);
+    src.playbackRate.value = rate;
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(sampleGain, ctx.currentTime);
+    const playDuration = buffer.duration / Math.max(0.1, rate);
+    const fadeIn = Math.min(cfg.fadeInSec, playDuration * 0.25);
+    const fadeOut = Math.min(cfg.fadeOutSec, playDuration * 0.25);
+
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(sampleGain, now + fadeIn);
+    if (playDuration > fadeIn + fadeOut) {
+      gain.gain.setValueAtTime(sampleGain, now + playDuration - fadeOut);
+      gain.gain.linearRampToValueAtTime(0, now + playDuration);
+    }
+
     src.connect(gain);
     gain.connect(this.masterGain);
 
     if (activeList) {
-      activeList.push(src);
+      const handle: ActiveSampleHandle = { src, gain };
+      activeList.push(handle);
       src.onended = () => {
-        const idx = activeList.indexOf(src);
+        const idx = activeList.indexOf(handle);
         if (idx !== -1) {
           activeList.splice(idx, 1);
         }
       };
     }
 
-    src.start(ctx.currentTime);
+    src.start(now);
   }
 
   private ensureActive(): AudioContext | null {
@@ -358,6 +398,7 @@ export class SynthAudio {
     void this.loadSampleBuffer(ctx, s.minigunUrl, 'minigun');
     void this.loadSampleBuffer(ctx, s.railgunUrl, 'railgun');
     void this.loadSampleBuffer(ctx, s.enemyPopUrl, 'enemyPop');
+    void this.loadSampleBuffer(ctx, s.explosionUrl, 'explosion');
   }
 
   private async loadSampleBuffer(
@@ -379,8 +420,10 @@ export class SynthAudio {
         this.minigunBuffer = decoded;
       } else if (slot === 'railgun') {
         this.railgunBuffer = decoded;
-      } else {
+      } else if (slot === 'enemyPop') {
         this.enemyPopBuffer = decoded;
+      } else {
+        this.explosionBuffer = decoded;
       }
     } catch (err) {
       console.warn(`[Audio] Could not decode ${url}.`, err);

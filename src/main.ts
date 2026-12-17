@@ -121,6 +121,7 @@ function bootstrap(): void {
     arena.scene,
     arena.materials,
     effects,
+    audio,
     arenaCamera
   );
 
@@ -303,8 +304,8 @@ function bootstrap(): void {
       loop.resetAccumulator();
       resetArenaEntities();
       cosmetics.startNewRun();
-      postAdCountdownTimer = CFG.sdk.postAdCountdownDuration;
-      loop.setExternalTimeScale(CFG.sdk.postAdSlowMoScale);
+      postAdCountdownTimer = 0;
+      loop.setExternalTimeScale(1);
       manualPaused = false;
       autoPaused = document.hidden;
       isRestarting = false;
