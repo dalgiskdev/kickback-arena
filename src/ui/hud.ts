@@ -502,7 +502,7 @@ export class HudController {
 
     this.wavesBtnEl = document.createElement('button');
     this.wavesBtnEl.className = 'hud-secondary-btn';
-    this.wavesBtnEl.textContent = 'WAVES 1';
+    this.wavesBtnEl.textContent = 'WAVE 1';
     makeUnfocusableButton(this.wavesBtnEl, () => {
       this.setWavesDrawerOpen(!this.wavesDrawerOpen);
     });
@@ -763,7 +763,7 @@ export class HudController {
     checkpoints: readonly RunCheckpoint[],
     selectedWave: number
   ): void {
-    this.wavesBtnEl.textContent = `WAVES ${selectedWave}`;
+    this.wavesBtnEl.textContent = `WAVE ${selectedWave}`;
     this.wavesDrawerEl.textContent = '';
 
     for (let i = 0; i < checkpoints.length; i++) {
