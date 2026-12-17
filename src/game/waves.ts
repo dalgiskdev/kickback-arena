@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { CFG } from '../config';
-import { SynthAudio } from '../audio/synth';
 import { TypedSignal } from '../core/events';
 import { EnemyArchetype, EnemyManager } from './enemies';
 import { MineManager } from './mines';
@@ -90,15 +89,9 @@ export class WaveDirector {
   private readonly telegraphs: TelegraphSlot[] = [];
 
   private readonly walls: readonly WallSegment[];
-  private readonly audio: SynthAudio;
 
-  public constructor(
-    scene: THREE.Scene,
-    walls: readonly WallSegment[],
-    audio: SynthAudio
-  ) {
+  public constructor(scene: THREE.Scene, walls: readonly WallSegment[]) {
     this.walls = walls;
-    this.audio = audio;
 
     const ringGeo = new THREE.RingGeometry(
       CFG.waves.telegraphInnerRadius,
@@ -340,7 +333,6 @@ export class WaveDirector {
       isElite,
       sectorSubtitle,
     });
-    this.audio.waveStart();
   }
 
   private beginCombatWave(

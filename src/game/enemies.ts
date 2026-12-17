@@ -483,15 +483,13 @@ export class SniperEnemy extends Enemy {
 }
 
 export class BruiserEnemy extends Enemy {
-  private readonly coreMesh: THREE.Mesh;
   private aimYaw = 0;
 
   public constructor(
     physics: PhysicsWorld,
     scene: THREE.Scene,
     materials: SharedMaterials,
-    sharedCubeGeo: THREE.BufferGeometry,
-    sharedCoreGeo: THREE.BufferGeometry
+    sharedCubeGeo: THREE.BufferGeometry
   ) {
     const cfg = CFG.enemies.bruiser;
     const mesh = new THREE.Mesh(sharedCubeGeo, materials.enemyBruiser);
@@ -512,10 +510,6 @@ export class BruiserEnemy extends Enemy {
       mesh,
       materials.enemyBruiser
     );
-
-    this.coreMesh = new THREE.Mesh(sharedCoreGeo, materials.enemyBruiserCore);
-    this.coreMesh.position.y = cfg.bodyY;
-    this.rootGroup.add(this.coreMesh);
   }
 
   protected onSpawn(hpScale: number, vmaxScale: number): void {
@@ -551,7 +545,6 @@ export class BruiserEnemy extends Enemy {
 
   protected onRender(_interpX: number, _interpZ: number, _frameDt: number): void {
     this.primaryMesh.rotation.y = this.aimYaw;
-    this.coreMesh.rotation.y = this.aimYaw;
   }
 }
 
@@ -630,11 +623,6 @@ export class EnemyManager {
       bruiserCfg.cubeSize,
       bruiserCfg.cubeSize
     );
-    const bruiserCoreGeo = new THREE.BoxGeometry(
-      bruiserCfg.coreSize,
-      bruiserCfg.cubeSize * 1.04,
-      bruiserCfg.coreSize
-    );
 
     const poolSize = CFG.pools.enemies;
     for (let i = 0; i < poolSize; i++) {
@@ -659,8 +647,7 @@ export class EnemyManager {
         physics,
         scene,
         materials,
-        bruiserCubeGeo,
-        bruiserCoreGeo
+        bruiserCubeGeo
       );
       this.bruiserPool.push(bruiser);
       this.allEnemies.push(bruiser);
@@ -766,7 +753,6 @@ export class EnemyManager {
     enemy.triggerHitFlash();
     enemy.body.vx += knockImpulseX * enemy.body.invMass;
     enemy.body.vz += knockImpulseZ * enemy.body.invMass;
-    this.audio.hit(dmg);
 
     if (enemy.hp <= 0) {
       this.killEnemy(enemy, player);
@@ -1007,6 +993,7 @@ export class EnemyManager {
       }
     }
     this.effects.spawnEnemyBurst(ex, y, ez, color);
+    this.audio.enemyPop();
 
     this.killEventScratch.archetype = enemy.archetype;
     this.killEventScratch.baseScore = score;
@@ -1031,7 +1018,6 @@ export class EnemyManager {
     while (this.explosionQueue.length > 0) {
       const exp = this.explosionQueue.shift()!;
       this.effects.spawnExplosion(exp.x, exp.z, exp.radius);
-      this.audio.explosion();
       this.camera.addTrauma(CFG.camera.trauma.explosion);
       this.applyRadialAoE(
         exp.x,

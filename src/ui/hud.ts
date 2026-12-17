@@ -252,6 +252,7 @@ export class HudController {
   private readonly comboFillEl: HTMLDivElement;
 
   private readonly muteBtnEl: HTMLButtonElement;
+  private readonly muteIconEl: HTMLImageElement;
   private readonly pauseBtnEl: HTMLButtonElement;
   private readonly isTouchDevice: boolean;
 
@@ -356,8 +357,14 @@ export class HudController {
 
     this.muteBtnEl = document.createElement('button');
     this.muteBtnEl.className = 'hud-tool-btn';
-    this.muteBtnEl.textContent = 'M';
+    this.muteIconEl = document.createElement('img');
+    this.muteIconEl.className = 'hud-tool-icon';
+    this.muteIconEl.src = './icons/volume-up.png';
+    this.muteIconEl.alt = '';
+    this.muteIconEl.draggable = false;
+    this.muteBtnEl.appendChild(this.muteIconEl);
     this.muteBtnEl.title = 'Mute / Unmute [M]';
+    this.muteBtnEl.setAttribute('aria-label', 'Mute');
     makeUnfocusableButton(this.muteBtnEl, () => callbacks.onMuteClicked());
     this.controlsEl.appendChild(this.muteBtnEl);
 
@@ -365,14 +372,21 @@ export class HudController {
     this.pauseBtnEl.className = 'hud-tool-btn';
     this.pauseBtnEl.textContent = 'II';
     this.pauseBtnEl.title = 'Pause [P]';
+    this.pauseBtnEl.setAttribute('aria-label', 'Pause');
     makeUnfocusableButton(this.pauseBtnEl, () => callbacks.onPauseClicked());
     this.controlsEl.appendChild(this.pauseBtnEl);
 
     if (!this.isTouchDevice) {
       const restartTileBtn = document.createElement('button');
       restartTileBtn.className = 'hud-tool-btn';
-      restartTileBtn.textContent = 'R';
+      const restartIcon = document.createElement('img');
+      restartIcon.className = 'hud-tool-icon';
+      restartIcon.src = './icons/restart.png';
+      restartIcon.alt = '';
+      restartIcon.draggable = false;
+      restartTileBtn.appendChild(restartIcon);
       restartTileBtn.title = 'Restart [R]';
+      restartTileBtn.setAttribute('aria-label', 'Restart');
       makeUnfocusableButton(restartTileBtn, () => callbacks.onRestartClicked());
       this.controlsEl.appendChild(restartTileBtn);
     }
@@ -475,7 +489,7 @@ export class HudController {
 
     const menuTagline = document.createElement('div');
     menuTagline.className = 'hud-modal-tagline';
-    menuTagline.textContent = 'NO ENGINE · ONLY WEAPON RECOIL';
+    menuTagline.textContent = 'MOVE BY WEAPON RECOIL';
 
     const menuActionRow = document.createElement('div');
     menuActionRow.className = 'hud-menu-actions';
@@ -1052,7 +1066,11 @@ export class HudController {
 
     if (s.muted !== this.lastMutedState) {
       this.lastMutedState = s.muted;
+      this.muteIconEl.src = s.muted
+        ? './icons/volume-off.png'
+        : './icons/volume-up.png';
       this.muteBtnEl.title = s.muted ? 'Unmute [M]' : 'Mute [M]';
+      this.muteBtnEl.setAttribute('aria-label', s.muted ? 'Unmute' : 'Mute');
       this.muteBtnEl.classList.toggle('active', s.muted);
     }
 
@@ -1193,32 +1211,35 @@ export class HudController {
       Math.round(rootRect.height || (vv ? vv.height : window.innerHeight))
     );
     const isPortrait = height > width;
-    const isCompact = height <= CFG.hud.compactHeightPx;
+    const isCompact = !isPortrait && height <= CFG.hud.compactHeightPx;
     const isMobile =
       this.isTouchDevice ||
       width <= CFG.hud.mobileMaxWidthPx ||
-      (isPortrait && width <= 900) ||
-      isCompact;
+      (isPortrait && width <= 900);
 
     let scale: number;
-    if (isCompact) {
-      scale = Math.min(width / 760, height / 420);
-      scale = Math.max(CFG.hud.minUiScale, Math.min(0.95, scale));
-    } else if (isMobile) {
+    if (isPortrait) {
       scale = Math.min(
         width / CFG.hud.mobileRefWidthPx,
         height / CFG.hud.mobileRefHeightPx
       );
-      scale = Math.max(CFG.hud.minUiScale, Math.min(1.06, scale));
+      scale = Math.max(CFG.hud.minMobileUiScale, Math.min(1.02, scale));
+    } else if (isCompact) {
+      scale = Math.min(
+        width / CFG.hud.compactRefWidthPx,
+        height / CFG.hud.compactRefHeightPx
+      );
+      scale = Math.max(CFG.hud.minUiScale, Math.min(0.88, scale));
     } else {
       scale = Math.min(
         width / CFG.hud.desktopRefWidthPx,
         height / CFG.hud.desktopRefHeightPx
       );
-      scale = Math.max(0.82, Math.min(CFG.hud.maxUiScale, scale));
+      scale = Math.max(CFG.hud.minUiScale, Math.min(CFG.hud.maxUiScale, scale));
     }
 
     this.rootEl.dataset.device = isMobile ? 'mobile' : 'desktop';
+    this.rootEl.dataset.touch = this.isTouchDevice ? 'true' : 'false';
     this.rootEl.dataset.orientation = isPortrait ? 'portrait' : 'landscape';
     this.rootEl.dataset.compact = isCompact ? 'true' : 'false';
     this.rootEl.style.setProperty('--ui-scale', scale.toFixed(3));

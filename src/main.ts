@@ -121,16 +121,10 @@ function bootstrap(): void {
     arena.scene,
     arena.materials,
     effects,
-    audio,
     arenaCamera
   );
 
-  const pickups = new PickupManager(
-    arena.scene,
-    arena.materials,
-    effects,
-    audio
-  );
+  const pickups = new PickupManager(arena.scene, arena.materials, effects);
 
   const applyActiveCosmetics = (): void => {
     const chassis = cosmetics.getActiveChassis();
@@ -140,7 +134,7 @@ function bootstrap(): void {
   };
   applyActiveCosmetics();
 
-  const waves = new WaveDirector(arena.scene, physics.walls, audio);
+  const waves = new WaveDirector(arena.scene, physics.walls);
   const input: InputProvider = new HybridInputProvider(arena.renderer.domElement);
 
   const syncLoopPause = (): void => {
@@ -181,10 +175,7 @@ function bootstrap(): void {
     if (isRestarting || isAdBreak || audio.isAdMuted()) {
       return;
     }
-    const nowMuted = audio.toggleMuted();
-    if (!nowMuted) {
-      audio.uiClick();
-    }
+    audio.toggleMuted();
   };
 
   const togglePause = (): void => {
@@ -202,7 +193,6 @@ function bootstrap(): void {
       audio.setSkid(0);
       poki.gameplayStop();
     }
-    audio.uiClick();
   };
 
   const resetArenaEntities = (): void => {
@@ -391,7 +381,6 @@ function bootstrap(): void {
       poki.gameplayStop();
       void restartAfterDeath();
     } else if (gameState === 'PLAYING') {
-      audio.uiClick();
       const restartWave = Math.max(1, waves.getCurrentWave());
       let restartScore = runScoreOffset;
       for (let i = 0; i < runProgress.checkpoints.length; i++) {
@@ -406,7 +395,6 @@ function bootstrap(): void {
       saveRunProgress(CFG.storage.runKey, runProgress);
       startRunFromSelection();
     } else if (gameState === 'MENU') {
-      audio.uiClick();
       startRunFromSelection();
     }
   };
@@ -416,7 +404,6 @@ function bootstrap(): void {
     {
       onStartClicked: () => {
         if (gameState === 'MENU' && !isRestarting && !isAdBreak) {
-          audio.uiClick();
           startRunFromSelection();
         }
       },
@@ -442,18 +429,15 @@ function bootstrap(): void {
         if (gameState === 'GAME_OVER' && gameOverGraceTimer > 0) {
           return;
         }
-        audio.uiClick();
         goToMenu();
       },
       onCosmeticSelected: (category, id) => {
         if (cosmetics.select(category, id)) {
-          audio.uiClick();
           applyActiveCosmetics();
           hud.refreshCosmetics(cosmetics);
         }
       },
       onWaveSelected: (wave) => {
-        audio.uiClick();
         selectedStartWave = wave;
         hud.refreshWaveSelector(runProgress.checkpoints, selectedStartWave);
       },
@@ -466,7 +450,6 @@ function bootstrap(): void {
   cosmetics.onUnlocked.on((ev) => {
     hud.enqueueUnlockToast(ev.label);
     hud.refreshCosmetics(cosmetics);
-    audio.pickup();
   });
 
   input.onUserGesture(() => {
@@ -545,7 +528,6 @@ function bootstrap(): void {
 
     scoring.registerPlayerDamaged();
     arenaCamera.addTrauma(CFG.camera.trauma.hurt);
-    audio.hit(dmg);
     hud.spawnWorldPopup(
       `-${dmg}`,
       player.body.x,
@@ -568,7 +550,6 @@ function bootstrap(): void {
       poki.gameplayStop();
       effects.spawnExplosion(player.body.x, player.body.z, 3.8);
       audio.setSkid(0);
-      audio.gameOver();
       loop.triggerSlowMo(
         CFG.juice.deathSlowMoDuration,
         CFG.juice.deathSlowMoTimescale
@@ -596,7 +577,6 @@ function bootstrap(): void {
   });
 
   scoring.onScorePopup.on((ev) => {
-    audio.killChime(ev.chain);
     cosmetics.recordChain(ev.chain);
     const text =
       ev.multiplier > 1 ? `+${ev.points} x${ev.multiplier}` : `+${ev.points}`;
@@ -645,7 +625,6 @@ function bootstrap(): void {
   waves.onWaveCleared.on((waveNum) => {
     scoring.registerWaveClear(waveNum);
     effects.spawnWaveClearCelebration(player.body.x, player.body.z);
-    audio.waveClear();
     hud.spawnWorldPopup(
       `+${CFG.combo.waveClearBonus} WAVE CLEAR`,
       player.body.x,
@@ -694,9 +673,8 @@ function bootstrap(): void {
       if (ev.speed >= CFG.arena.wallBounceMinSpeed) {
         const normalizedImpact = Math.min(
           1,
-          ev.speed / CFG.audio.bounce.maxImpactSpeed
+          ev.speed / CFG.arena.wallBounceMaxImpactSpeed
         );
-        audio.bounce(normalizedImpact);
         arenaCamera.addTrauma(normalizedImpact * CFG.camera.trauma.shotgun);
       }
     } else if (
@@ -782,7 +760,6 @@ function bootstrap(): void {
 
         if (gameState === 'MENU') {
           if (actions.confirmPressed || actions.restart) {
-            audio.uiClick();
             startRunFromSelection();
           }
         } else if (gameState === 'PLAYING') {

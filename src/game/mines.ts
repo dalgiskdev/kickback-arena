@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { CFG } from '../config';
-import { SynthAudio } from '../audio/synth';
 import { TypedSignal } from '../core/events';
 import { ArenaCamera } from '../render/camera';
 import { SharedMaterials } from '../render/materials';
@@ -33,7 +32,6 @@ export class MineManager {
   private readonly physics: PhysicsWorld;
   private readonly materials: SharedMaterials;
   private readonly effects: EffectsManager;
-  private readonly audio: SynthAudio;
   private readonly camera: ArenaCamera;
 
   public constructor(
@@ -41,13 +39,11 @@ export class MineManager {
     scene: THREE.Scene,
     materials: SharedMaterials,
     effects: EffectsManager,
-    audio: SynthAudio,
     camera: ArenaCamera
   ) {
     this.physics = physics;
     this.materials = materials;
     this.effects = effects;
-    this.audio = audio;
     this.camera = camera;
 
     const bodyGeo = new THREE.CylinderGeometry(
@@ -245,7 +241,6 @@ export class MineManager {
         if (triggered) {
           m.state = 'armed';
           m.fuseRemaining = CFG.mines.fuse;
-          this.audio.uiClick();
         }
       } else {
         m.fuseRemaining -= dt;
@@ -302,7 +297,6 @@ export class MineManager {
     mine.group.visible = false;
 
     this.effects.spawnExplosion(mx, mz, expRadius);
-    this.audio.explosion();
     this.camera.addTrauma(CFG.camera.trauma.explosion);
 
     enemies.applyRadialAoE(

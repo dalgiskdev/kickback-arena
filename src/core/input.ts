@@ -19,10 +19,44 @@ export interface InputActions {
 
 export function detectTouchDevice(): boolean {
   try {
-    return (
+    const hasTouch =
       'ontouchstart' in window ||
-      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
-    );
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+    if (!hasTouch) {
+      return false;
+    }
+
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const platform = typeof navigator !== 'undefined' ? navigator.platform : '';
+
+    // Explicit mobile / tablet UAs (iOS, Android phones & tablets, Kindle Silk, etc.)
+    if (
+      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Tablet|PlayBook|Silk/i.test(
+        ua
+      )
+    ) {
+      return true;
+    }
+
+    // iPadOS 13+ defaults to desktop Safari UA ("Macintosh" / "MacIntel") with multi-touch
+    if (
+      (platform === 'MacIntel' || /Macintosh/i.test(ua)) &&
+      navigator.maxTouchPoints > 1
+    ) {
+      return true;
+    }
+
+    // Fallback for any touch-primary / coarse-pointer tablet or mobile browser
+    if (typeof window.matchMedia === 'function') {
+      const coarse = window.matchMedia('(pointer: coarse)').matches;
+      const noHover = window.matchMedia('(hover: none)').matches;
+      const anyFine = window.matchMedia('(any-pointer: fine)').matches;
+      if (coarse || noHover || !anyFine) {
+        return true;
+      }
+    }
+
+    return false;
   } catch {
     return false;
   }
@@ -485,7 +519,8 @@ export class TouchInputProvider implements InputProvider {
 export class HybridInputProvider implements InputProvider {
   private readonly desktop: DesktopInputProvider;
   private readonly touch: TouchInputProvider;
-  private preferTouch = false;
+  private readonly forcedTouch: boolean;
+  private preferTouch: boolean;
 
   private readonly mergedState: InputState = {
     aimX: 0,
@@ -505,6 +540,9 @@ export class HybridInputProvider implements InputProvider {
   };
 
   public constructor(domElement: HTMLElement) {
+    this.forcedTouch = detectTouchDevice();
+    this.preferTouch = this.forcedTouch;
+    this.mergedState.isTouch = this.forcedTouch;
     this.desktop = new DesktopInputProvider(domElement);
     this.touch = new TouchInputProvider();
   }
@@ -518,7 +556,9 @@ export class HybridInputProvider implements InputProvider {
     const tState = this.touch.getState();
     const dState = this.desktop.getState();
 
-    if (tState.fireHeld) {
+    if (this.forcedTouch) {
+      this.preferTouch = true;
+    } else if (tState.fireHeld) {
       this.preferTouch = true;
     } else if (dState.fireHeld) {
       this.preferTouch = false;
@@ -532,9 +572,13 @@ export class HybridInputProvider implements InputProvider {
     this.mergedState.aimZ = active.aimZ;
     this.mergedState.screenX = active.screenX;
     this.mergedState.screenY = active.screenY;
-    this.mergedState.hasPointer = dState.hasPointer || tState.hasPointer;
+    this.mergedState.hasPointer = this.forcedTouch
+      ? tState.hasPointer
+      : dState.hasPointer || tState.hasPointer;
     this.mergedState.isTouch = this.preferTouch;
-    this.mergedState.fireHeld = dState.fireHeld || tState.fireHeld;
+    this.mergedState.fireHeld = this.forcedTouch
+      ? tState.fireHeld
+      : dState.fireHeld || tState.fireHeld;
   }
 
   public getState(): Readonly<InputState> {
@@ -544,7 +588,9 @@ export class HybridInputProvider implements InputProvider {
   public consumeActions(): Readonly<InputActions> {
     const da = this.desktop.consumeActions();
     const ta = this.touch.consumeActions();
-    if (ta.confirmPressed) {
+    if (this.forcedTouch) {
+      this.preferTouch = true;
+    } else if (ta.confirmPressed) {
       this.preferTouch = true;
     } else if (da.confirmPressed) {
       this.preferTouch = false;
@@ -552,7 +598,9 @@ export class HybridInputProvider implements InputProvider {
     this.mergedActions.restart = da.restart || ta.restart;
     this.mergedActions.togglePause = da.togglePause || ta.togglePause;
     this.mergedActions.toggleMute = da.toggleMute || ta.toggleMute;
-    this.mergedActions.confirmPressed = da.confirmPressed || ta.confirmPressed;
+    this.mergedActions.confirmPressed = this.forcedTouch
+      ? ta.confirmPressed
+      : da.confirmPressed || ta.confirmPressed;
     return this.mergedActions;
   }
 

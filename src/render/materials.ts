@@ -73,7 +73,6 @@ export class SharedMaterials {
   public readonly enemySniper: THREE.MeshStandardMaterial;
   public readonly sniperLaser: THREE.MeshBasicMaterial;
   public readonly enemyBruiser: THREE.MeshStandardMaterial;
-  public readonly enemyBruiserCore: THREE.MeshBasicMaterial;
   public readonly enemyElite: THREE.MeshStandardMaterial;
   public readonly hitFlash: THREE.MeshBasicMaterial;
 
@@ -203,10 +202,6 @@ export class SharedMaterials {
       emissiveIntensity: 0.55,
       roughness: 0.42,
       metalness: 0.38,
-    });
-
-    this.enemyBruiserCore = new THREE.MeshBasicMaterial({
-      color: CFG.art.enemyBruiserCoreColor,
     });
 
     this.enemyElite = new THREE.MeshStandardMaterial({

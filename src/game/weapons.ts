@@ -626,13 +626,12 @@ export class RailgunWeapon implements Weapon {
     return this.recoilImpulse;
   }
 
-  public tryFire(ctx: WeaponFireContext): number {
+  public tryFire(_ctx: WeaponFireContext): number {
     if (this.charging || this.cooldown > 0 || this.ammo <= 0) {
       return 0;
     }
     this.charging = true;
     this.chargeElapsed = 0;
-    ctx.audio.railgunCharge();
     return 0;
   }
 }

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { CFG } from '../config';
-import { SynthAudio } from '../audio/synth';
 import { TypedSignal } from '../core/events';
 import { SharedMaterials } from '../render/materials';
 import { EffectsManager } from './particles';
@@ -44,7 +43,6 @@ export class PickupManager {
 
   private readonly materials: SharedMaterials;
   private readonly effects: EffectsManager;
-  private readonly audio: SynthAudio;
   private readonly collectedScratch: PickupCollectedEvent = {
     type: 'minigun',
     toast: 'MINIGUN!',
@@ -56,12 +54,10 @@ export class PickupManager {
   public constructor(
     scene: THREE.Scene,
     materials: SharedMaterials,
-    effects: EffectsManager,
-    audio: SynthAudio
+    effects: EffectsManager
   ) {
     this.materials = materials;
     this.effects = effects;
-    this.audio = audio;
 
     const hexGeo = new THREE.CylinderGeometry(
       CFG.pickups.hexRadius,
@@ -274,7 +270,6 @@ export class PickupManager {
       colorHex = CFG.art.pickupHealthColor;
     }
 
-    this.audio.pickup();
     this.effects.spawnEnemyBurst(slot.x, CFG.pickups.baseY, slot.z, colorHex);
 
     this.collectedScratch.type = slot.type;
